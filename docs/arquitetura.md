@@ -261,6 +261,12 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   precisa ser diferente da atual. O `web/` só lê a marca para levar a
   pessoa à tela de troca. O primeiro Admin (bootstrap) escolhe a própria
   senha e não passa por isso.
+- Login na Auditoria (#13): o login com sucesso grava `user.login` na mesma
+  transação da sessão; a falha grava `user.login_failed` sem ator, com o
+  motivo (`invalid_password`, `deactivated`). E-mail sem conta vira alvo
+  `login/unknown_email`: o que foi digitado nunca é gravado, e a gravação
+  existe nos dois caminhos para o tempo de resposta não revelar quem tem
+  conta. Sem o evento gravado, o login não sai.
 - O primeiro Admin nasce por `POST /api/team/auth/bootstrap`, que só funciona
   com `BOOTSTRAP_TOKEN` configurado e sem nenhum usuário cadastrado.
 
