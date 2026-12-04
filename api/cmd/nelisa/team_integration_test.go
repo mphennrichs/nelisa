@@ -14,6 +14,7 @@ import (
 
 	auditstore "github.com/mphennrichs/nelisa/api/internal/audit/store"
 	"github.com/mphennrichs/nelisa/api/internal/platform/clock"
+	"github.com/mphennrichs/nelisa/api/internal/platform/httpx"
 	"github.com/mphennrichs/nelisa/api/internal/platform/testdb"
 	teamapp "github.com/mphennrichs/nelisa/api/internal/team/app"
 )
@@ -40,6 +41,11 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		return w
+	}
+	code := func(w *httptest.ResponseRecorder) string {
+		var e httpx.ErrorBody
+		_ = json.Unmarshal(w.Body.Bytes(), &e)
+		return e.Error.Code
 	}
 	var session struct {
 		AccessToken string `json:"access_token"`
@@ -78,7 +84,7 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("no refresh cookie")
 	}
-	if w := do("PATCH", "/api/team/users/"+created.ID, `{"role":"admin"}`, editorTok, nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"code":"forbidden"`) {
+	if w := do("PATCH", "/api/team/users/"+created.ID, `{"role":"admin"}`, editorTok, nil); w.Code != http.StatusForbidden || code(w) != "forbidden" {
 		t.Fatalf("editor promoting herself: %d %s", w.Code, w.Body)
 	}
 	if w := do("POST", "/api/team/auth/refresh", "", "", cookie); w.Code != http.StatusOK {
@@ -92,7 +98,7 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}
 	// the reset ended Bia's sessions
-	if w := do("GET", "/api/team/me", "", editorTok, nil); w.Code != http.StatusUnauthorized {
+	if w := do("GET", "/api/team/me", "", editorTok, nil); w.Code != http.StatusUnauthorized || code(w) != "session_expired" {
 		t.Fatalf("token from before the reset: %d %s", w.Code, w.Body)
 	}
 	if w := do("POST", "/api/team/users/"+created.ID+"/deactivate", "", adminTok, nil); w.Code != http.StatusOK {

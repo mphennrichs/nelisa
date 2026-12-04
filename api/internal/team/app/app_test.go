@@ -399,9 +399,9 @@ func TestChangePassword(t *testing.T) {
 	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada", NewPassword: "senha-nova-1"}); !errors.Is(err, app.ErrInvalidCredentials) {
 		t.Errorf("wrong current: %v", err)
 	}
-	// A senha atual é conferida antes de tudo.
-	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada-e-igual", NewPassword: "errada-e-igual"}); !errors.Is(err, app.ErrInvalidCredentials) {
-		t.Errorf("wrong current equal to new: %v", err)
+	// A senha atual é conferida antes de tudo: senão, a troca diria se o palpite é a senha.
+	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada", NewPassword: "senha-antiga"}); !errors.Is(err, app.ErrInvalidCredentials) {
+		t.Errorf("wrong current, new equal to the real one: %v", err)
 	}
 	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "senha-antiga", NewPassword: "curta"}); !errors.Is(err, domain.ErrPasswordTooShort) {
 		t.Errorf("short new: %v", err)
