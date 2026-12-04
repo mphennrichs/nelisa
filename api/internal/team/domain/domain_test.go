@@ -68,7 +68,7 @@ func TestValidatePassword(t *testing.T) {
 	if !errors.Is(ValidatePassword(strings.Repeat("a", 73)), ErrPasswordTooLong) {
 		t.Error("73 bytes should be too long")
 	}
-	for _, pw := range []string{"12345678", "password1", "PASSWORD1", "Iloveyou", "JIANG520", "jiang520"} {
+	for _, pw := range []string{"12345678", "password1", "PASSWORD1", "Iloveyou", "JIANG520", "jiang520", "1Й2Ц3У4К"} {
 		if !errors.Is(ValidatePassword(pw), ErrPasswordBreached) {
 			t.Errorf("%q should be refused as breached", pw)
 		}

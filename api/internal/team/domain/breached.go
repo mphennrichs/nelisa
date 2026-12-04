@@ -6,7 +6,7 @@ import (
 	"sync"
 )
 
-// Embutida para a checagem não depender de serviço externo; origem e licença em breached_passwords.LICENSE.
+// 100k-most-used-passwords-NCSC.txt do SecLists, só as de 8+ caracteres; embutida para não depender de serviço externo (licença em breached_passwords.LICENSE).
 //
 //go:embed breached_passwords.txt
 var breachedList string
