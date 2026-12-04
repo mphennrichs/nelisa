@@ -87,7 +87,7 @@ func (h *Handlers) RegisterAuth(r chi.Router) {
 }
 
 // RegisterSelf monta as rotas que a senha temporária alcança: o próprio
-// cadastro e a troca de senha (#11). r já deve estar atrás de
+// cadastro e a troca de senha. r já deve estar atrás de
 // SelfAuthenticator.
 func (h *Handlers) RegisterSelf(r chi.Router) {
 	r.Get("/me", h.getMe)
@@ -111,7 +111,7 @@ func (h *Handlers) RegisterAuthenticated(r chi.Router) {
 
 // Authenticator valida `Authorization: Bearer <token de acesso>` e põe o
 // Ator no contexto. Toda rota de /api/team fora de /auth e de RegisterSelf
-// passa por ele; quem tem senha temporária é recusado (#11).
+// passa por ele; quem tem senha temporária é recusado.
 func Authenticator(uc *app.Authenticate, logger *slog.Logger) func(http.Handler) http.Handler {
 	return authenticator(uc, logger, false)
 }

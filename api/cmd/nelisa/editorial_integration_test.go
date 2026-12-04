@@ -83,8 +83,8 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil {
 			t.Fatalf("login %s: %d %s", u.name, w.Code, w.Body)
 		}
-		// A senha do Admin é temporária (#11): até trocá-la, a pessoa não
-		// trabalha.
+		// A senha definida pelo Admin é temporária: até trocá-la, a pessoa
+		// não trabalha.
 		a.tokens[u.name] = s.AccessToken
 		// Uma rota de cada módulo: nenhuma pode estar no grupo da troca.
 		for _, r := range []struct{ method, path string }{

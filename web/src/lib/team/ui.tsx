@@ -6,7 +6,7 @@ import { useTeamSession, type User } from "./session";
 
 /**
  * Mostra os filhos só para quem está logado (e com a role mínima); senão manda para o login.
- * Com senha temporária, a API só atende a troca de senha (#11): as outras telas levam para ela.
+ * Com senha temporária, a API só atende a troca de senha: as outras telas levam para ela.
  */
 export function RequireTeam({
   admin = false,

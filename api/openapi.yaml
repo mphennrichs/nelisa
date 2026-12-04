@@ -2073,7 +2073,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`forbidden`: a role não permite a ação"
+      description: "`forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária e só `/me` e a troca respondem"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

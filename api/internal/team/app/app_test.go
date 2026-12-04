@@ -9,6 +9,7 @@ import (
 
 	"github.com/mphennrichs/nelisa/api/internal/platform/auth"
 	"github.com/mphennrichs/nelisa/api/internal/platform/clock"
+	"github.com/mphennrichs/nelisa/api/internal/platform/password"
 	"github.com/mphennrichs/nelisa/api/internal/team/app"
 	"github.com/mphennrichs/nelisa/api/internal/team/app/fakes"
 	"github.com/mphennrichs/nelisa/api/internal/team/domain"
@@ -367,6 +368,28 @@ func TestTemporaryPasswordOnlyReachesPasswordChange(t *testing.T) {
 	}
 }
 
+// O bcrypt só lê 72 bytes: "T+x" confere como a senha T, e a troca para T
+// não pode passar por senha nova.
+func TestChangePasswordRejectsSameBcryptPrefix(t *testing.T) {
+	e := newEnv()
+	bc := password.NewBcrypt()
+	temp := strings.Repeat("t", 72)
+	hash, err := bc.Hash(temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := domain.NewUser("u1", "Bia", "bia@nelisa.org", hash, domain.RoleEditor, true, e.clk.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.w.Put(u)
+	uc := app.NewChangePassword(e.w.Users(), e.w.Tokens(), bc, e.sessions, e.w.Tx(), e.clk)
+	_, err = uc.Execute(as("u1", domain.RoleEditor), app.ChangePasswordInput{CurrentPassword: temp + "x", NewPassword: temp})
+	if !errors.Is(err, app.ErrPasswordUnchanged) {
+		t.Errorf("trocar para a mesma senha temporária = %v; want ErrPasswordUnchanged", err)
+	}
+}
+
 func TestChangePassword(t *testing.T) {
 	e := newEnv()
 	e.user(t, "u1", "ana@nelisa.org", "senha-antiga", domain.RoleEditor)
@@ -375,6 +398,10 @@ func TestChangePassword(t *testing.T) {
 
 	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada", NewPassword: "senha-nova-1"}); !errors.Is(err, app.ErrInvalidCredentials) {
 		t.Errorf("wrong current: %v", err)
+	}
+	// A senha atual é conferida antes de tudo.
+	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada-e-igual", NewPassword: "errada-e-igual"}); !errors.Is(err, app.ErrInvalidCredentials) {
+		t.Errorf("wrong current equal to new: %v", err)
 	}
 	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "senha-antiga", NewPassword: "curta"}); !errors.Is(err, domain.ErrPasswordTooShort) {
 		t.Errorf("short new: %v", err)

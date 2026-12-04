@@ -57,7 +57,7 @@ type teamModule struct {
 	// para toda rota de /api/team fora de /auth e recusa senha temporária.
 	authenticate func(http.Handler) http.Handler
 	// authenticateSelf é o mesmo, mas aceita senha temporária: só para
-	// /me e a troca de senha (#11).
+	// /me e a troca de senha.
 	authenticateSelf func(http.Handler) http.Handler
 }
 

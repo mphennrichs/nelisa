@@ -4800,7 +4800,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `forbidden`: a role não permite a ação */
+        /** @description `forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária e só `/me` e a troca respondem */
         Forbidden: {
             headers: {
                 [name: string]: unknown;
