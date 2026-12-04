@@ -406,6 +406,7 @@ func errMappings() []errMapping {
 		{domain.ErrInvalidRole, http.StatusBadRequest, "invalid_role", "Role inválida: use editor, reviewer ou admin."},
 		{domain.ErrPasswordTooShort, http.StatusBadRequest, "password_too_short", "A senha precisa de pelo menos 8 caracteres."},
 		{domain.ErrPasswordTooLong, http.StatusBadRequest, "password_too_long", "A senha pode ter no máximo 72 bytes."},
+		{domain.ErrPasswordBreached, http.StatusBadRequest, "password_breached", "Essa senha aparece em vazamentos conhecidos. Escolha outra."},
 		{domain.ErrLastAdmin, http.StatusConflict, "last_admin", "Precisa sobrar ao menos um Admin."},
 		{domain.ErrCannotDeactivateSelf, http.StatusConflict, "cannot_deactivate_self", "Você não pode desativar a própria conta."},
 		{domain.ErrCredentialsChanged, http.StatusConflict, "credentials_changed", "A senha mudou nesse meio-tempo. Tente de novo."},

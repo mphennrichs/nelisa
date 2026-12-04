@@ -369,6 +369,8 @@ func TestAdminManagesUsers(t *testing.T) {
 	}
 	wantError(t, s.do(req{method: "POST", path: "/api/team/users/" + id + "/password", bearer: tok, body: `{"password":"curta"}`}),
 		http.StatusBadRequest, "password_too_short")
+	wantError(t, s.do(req{method: "POST", path: "/api/team/users/" + id + "/password", bearer: tok, body: `{"password":"password1"}`}),
+		http.StatusBadRequest, "password_breached")
 
 	wantError(t, s.do(req{method: "POST", path: "/api/team/users/admin/deactivate", bearer: tok}), http.StatusConflict, "cannot_deactivate_self")
 	w = s.do(req{method: "POST", path: "/api/team/users/" + id + "/deactivate", bearer: tok})
