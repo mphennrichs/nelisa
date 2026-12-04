@@ -408,8 +408,8 @@ export interface paths {
         put?: never;
         /**
          * Cadastra uma pessoa (só Admin)
-         * @description Sem convite nem e-mail (ADR 0001): o Admin define a senha inicial,
-         *     que é temporária (`must_change_password: true`). Registrado na
+         * @description Sem convite nem e-mail (ADR 0001): o Admin define uma Senha
+         *     temporária (`must_change_password: true`). Registrado na
          *     Auditoria (`user.create`).
          */
         post: {
@@ -4119,7 +4119,7 @@ export interface components {
             name: string;
             /** Format: email */
             email: string;
-            /** @description Senha inicial */
+            /** @description Senha temporária */
             password: string;
             role: components["schemas"]["Role"];
         };

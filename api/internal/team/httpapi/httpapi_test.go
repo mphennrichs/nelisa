@@ -432,22 +432,13 @@ func TestTemporaryPasswordIsConfinedToSelf(t *testing.T) {
 	if w := s.do(req{method: "GET", path: "/api/team/me", bearer: tok}); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"must_change_password":true`) {
 		t.Errorf("/me = %d %s", w.Code, w.Body)
 	}
-	w := s.do(req{method: "GET", path: "/api/team/users", bearer: tok})
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "password_change_required") {
-		t.Errorf("/users com senha temporária = %d %s", w.Code, w.Body)
-	}
-	w = s.do(req{method: "POST", path: "/api/team/me/password", bearer: tok, body: `{"current_password":"temporaria","new_password":"temporaria"}`})
-	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "password_unchanged") {
-		t.Errorf("manter a temporária = %d %s", w.Code, w.Body)
-	}
-	w = s.do(req{method: "POST", path: "/api/team/me/password", bearer: tok, body: `{"current_password":"temporaria","new_password":"senha-do-admin"}`})
+	wantError(t, s.do(req{method: "GET", path: "/api/team/users", bearer: tok}), http.StatusForbidden, "password_change_required")
+	wantError(t, s.do(req{method: "POST", path: "/api/team/me/password", bearer: tok, body: `{"current_password":"temporaria","new_password":"temporaria"}`}), http.StatusBadRequest, "password_unchanged")
+	w := s.do(req{method: "POST", path: "/api/team/me/password", bearer: tok, body: `{"current_password":"temporaria","new_password":"senha-do-admin"}`})
 	if w.Code != http.StatusOK {
 		t.Fatalf("troca = %d %s", w.Code, w.Body)
 	}
-	var sess struct {
-		AccessToken string `json:"access_token"`
-	}
-	_ = json.Unmarshal(w.Body.Bytes(), &sess)
+	sess := decodeSession(t, w)
 	if w := s.do(req{method: "GET", path: "/api/team/users", bearer: sess.AccessToken}); w.Code != http.StatusOK {
 		t.Errorf("/users depois da troca = %d %s", w.Code, w.Body)
 	}

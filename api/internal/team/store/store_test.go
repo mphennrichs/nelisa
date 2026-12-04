@@ -145,6 +145,12 @@ func TestUsersUpdatePasswordGuardsConcurrentChange(t *testing.T) {
 	if err := users.UpdatePassword(ctx, u, prev); !errors.Is(err, domain.ErrCredentialsChanged) {
 		t.Errorf("stale write: %v", err)
 	}
+	if err := users.UpdatePassword(ctx, u, "novo-hash"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := users.FindByID(ctx, id1); got.PasswordHash != "outro-hash" || !got.MustChangePassword {
+		t.Errorf("reset must mark the password as temporary: %+v", got)
+	}
 	u.ID = id2
 	if err := users.UpdatePassword(ctx, u, prev); !errors.Is(err, domain.ErrUserNotFound) {
 		t.Errorf("unknown user: %v", err)

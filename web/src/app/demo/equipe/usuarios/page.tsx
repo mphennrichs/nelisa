@@ -17,7 +17,7 @@ export default async function UsersPage({ searchParams }: { searchParams: Promis
       <form action={A.createUser} className="card grid gap-2 sm:grid-cols-5">
         <input name="name" className="input" placeholder="Nome" required />
         <input name="email" type="email" className="input" placeholder="E-mail" required />
-        <input name="password" type="password" minLength={8} className="input" placeholder="Senha inicial (mín. 8)" required />
+        <input name="password" type="password" minLength={8} className="input" placeholder="Senha temporária (mín. 8)" required />
         <select name="role" className="input">
           {Object.entries(ROLE_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
         </select>

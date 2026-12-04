@@ -48,7 +48,7 @@ func (uc *ChangePassword) Execute(ctx context.Context, in ChangePasswordInput) (
 	if err := domain.ValidatePassword(in.NewPassword); err != nil {
 		return Session{}, err
 	}
-	if uc.hasher.Verify(in.NewPassword, user.PasswordHash) {
+	if in.NewPassword == in.CurrentPassword {
 		return Session{}, ErrPasswordUnchanged
 	}
 	hash, err := uc.hasher.Hash(in.NewPassword)

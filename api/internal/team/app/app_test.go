@@ -358,7 +358,10 @@ func TestTemporaryPasswordOnlyReachesPasswordChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	e.clk.Advance(time.Second)
-	s, _ = e.login().Execute(ctx, app.LoginInput{Email: "bia@nelisa.org", Password: "outra-temporaria"})
+	s, err = e.login().Execute(ctx, app.LoginInput{Email: "bia@nelisa.org", Password: "outra-temporaria"})
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken}); !errors.Is(err, app.ErrPasswordChangeRequired) {
 		t.Errorf("depois do reset = %v; want ErrPasswordChangeRequired", err)
 	}

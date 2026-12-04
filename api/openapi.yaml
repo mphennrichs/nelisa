@@ -207,8 +207,8 @@ paths:
       tags: [equipe]
       summary: Cadastra uma pessoa (só Admin)
       description: |
-        Sem convite nem e-mail (ADR 0001): o Admin define a senha inicial,
-        que é temporária (`must_change_password: true`). Registrado na
+        Sem convite nem e-mail (ADR 0001): o Admin define uma Senha
+        temporária (`must_change_password: true`). Registrado na
         Auditoria (`user.create`).
       requestBody:
         required: true
@@ -2258,7 +2258,7 @@ components:
       properties:
         name: { type: string, maxLength: 120 }
         email: { type: string, format: email }
-        password: { type: string, minLength: 8, description: Senha inicial, temporária }
+        password: { type: string, minLength: 8, description: Senha temporária }
         role: { $ref: "#/components/schemas/Role" }
     UpdateRoleRequest:
       type: object
