@@ -105,8 +105,8 @@ func NewUser(id, name, email, passwordHash string, role Role, mustChange bool, n
 	}, nil
 }
 
-// ValidatePassword confere só o tamanho: 8 caracteres no mínimo, sem regra
-// de classes de caractere.
+// ValidatePassword confere o tamanho (8 caracteres no mínimo, sem regra de
+// classes de caractere) e recusa senha presente em vazamentos conhecidos.
 func ValidatePassword(plain string) error {
 	if utf8.RuneCountInString(plain) < MinPasswordLen {
 		return ErrPasswordTooShort
