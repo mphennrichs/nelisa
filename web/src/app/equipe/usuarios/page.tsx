@@ -163,9 +163,9 @@ function UsersAdmin({ me }: { me: User }) {
             <input id="email" name="email" type="email" required autoComplete="off" className="input min-h-11 text-base" />
           </div>
           <div>
-            <label htmlFor="password" className="label">Senha inicial</label>
+            <label htmlFor="password" className="label">Senha temporária</label>
             <input id="password" name="password" type="text" required minLength={8} autoComplete="off" className="input min-h-11 text-base" aria-describedby="pw-hint" />
-            <p id="pw-hint" className="mt-1 text-sm text-stone-600">Temporária, mínimo de 8 caracteres. Passe para a pessoa por um canal seguro.</p>
+            <p id="pw-hint" className="mt-1 text-sm text-stone-600">Mínimo de 8 caracteres. Envie por um canal seguro; a pessoa troca no primeiro acesso.</p>
           </div>
           <div>
             <label htmlFor="role" className="label">Role</label>

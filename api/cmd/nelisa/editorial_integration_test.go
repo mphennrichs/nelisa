@@ -83,6 +83,24 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil {
 			t.Fatalf("login %s: %d %s", u.name, w.Code, w.Body)
 		}
+		// A senha definida pelo Admin é temporária: até trocá-la, a pessoa
+		// não trabalha.
+		a.tokens[u.name] = s.AccessToken
+		// Uma rota de cada módulo: nenhuma pode estar no grupo da troca.
+		for _, r := range []struct{ method, path string }{
+			{"GET", "/api/team/users"},
+			{"GET", "/api/team/propositions"},
+			{"POST", "/api/team/propositions/x/versions/y/approve"},
+			{"GET", "/api/team/queue"},
+			{"GET", "/api/team/sources/search"},
+			{"GET", "/api/team/official-sources"},
+		} {
+			a.expectErr(a.do(r.method, r.path, u.name, ""), 403, "password_change_required", "senha temporária "+u.name+" em "+r.path)
+		}
+		w = a.do("POST", "/api/team/me/password", u.name, `{"current_password":"senha-forte","new_password":"senha-propria-`+u.name+`"}`)
+		if w.Code != 200 || json.Unmarshal(w.Body.Bytes(), &s) != nil {
+			t.Fatalf("troca de senha %s: %d %s", u.name, w.Code, w.Body)
+		}
 		a.tokens[u.name], a.ids[u.name] = s.AccessToken, created.ID
 	}
 	return a

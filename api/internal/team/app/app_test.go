@@ -9,6 +9,7 @@ import (
 
 	"github.com/mphennrichs/nelisa/api/internal/platform/auth"
 	"github.com/mphennrichs/nelisa/api/internal/platform/clock"
+	"github.com/mphennrichs/nelisa/api/internal/platform/password"
 	"github.com/mphennrichs/nelisa/api/internal/team/app"
 	"github.com/mphennrichs/nelisa/api/internal/team/app/fakes"
 	"github.com/mphennrichs/nelisa/api/internal/team/domain"
@@ -317,6 +318,78 @@ func TestGetMe(t *testing.T) {
 
 // --- change password ---
 
+func TestTemporaryPasswordOnlyReachesPasswordChange(t *testing.T) {
+	e := newEnv()
+	ctx := context.Background()
+	admin := as("admin", domain.RoleAdmin)
+	e.user(t, "admin", "admin@nelisa.org", "senha-do-admin", domain.RoleAdmin)
+	created, err := e.createUser().Execute(admin, app.CreateUserInput{Name: "Bia", Email: "bia@nelisa.org", Password: "temporaria", Role: "editor"})
+	if err != nil || !created.MustChangePassword {
+		t.Fatalf("cadastro = %+v, %v", created, err)
+	}
+
+	s, err := e.login().Execute(ctx, app.LoginInput{Email: "bia@nelisa.org", Password: "temporaria"})
+	if err != nil {
+		t.Fatalf("login com senha temporária: %v", err)
+	}
+	if _, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken}); !errors.Is(err, app.ErrPasswordChangeRequired) {
+		t.Fatalf("rota comum com senha temporária = %v; want ErrPasswordChangeRequired", err)
+	}
+	actor, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken, ForPasswordChange: true})
+	if err != nil || actor.UserID != created.ID {
+		t.Fatalf("rota de troca = %+v, %v", actor, err)
+	}
+
+	self := auth.WithActor(ctx, actor)
+	if _, err := e.changePassword().Execute(self, app.ChangePasswordInput{CurrentPassword: "temporaria", NewPassword: "temporaria"}); !errors.Is(err, app.ErrPasswordUnchanged) {
+		t.Fatalf("manter a temporária = %v; want ErrPasswordUnchanged", err)
+	}
+	e.clk.Advance(time.Second)
+	s, err = e.changePassword().Execute(self, app.ChangePasswordInput{CurrentPassword: "temporaria", NewPassword: "senha-da-bia"})
+	if err != nil || s.User.MustChangePassword {
+		t.Fatalf("troca = %+v, %v", s.User, err)
+	}
+	if _, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken}); err != nil {
+		t.Errorf("depois da troca: %v", err)
+	}
+
+	// O reset do Admin volta a exigir a troca.
+	e.clk.Advance(time.Second)
+	if err := e.resetPassword().Execute(admin, app.ResetPasswordInput{UserID: created.ID, NewPassword: "outra-temporaria"}); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Advance(time.Second)
+	s, err = e.login().Execute(ctx, app.LoginInput{Email: "bia@nelisa.org", Password: "outra-temporaria"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken}); !errors.Is(err, app.ErrPasswordChangeRequired) {
+		t.Errorf("depois do reset = %v; want ErrPasswordChangeRequired", err)
+	}
+}
+
+// O bcrypt só lê 72 bytes: "T+x" confere como a senha T, e a troca para T
+// não pode passar por senha nova.
+func TestChangePasswordRejectsSameBcryptPrefix(t *testing.T) {
+	e := newEnv()
+	bc := password.NewBcrypt()
+	temp := strings.Repeat("t", 72)
+	hash, err := bc.Hash(temp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u, err := domain.NewUser("u1", "Bia", "bia@nelisa.org", hash, domain.RoleEditor, true, e.clk.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	e.w.Put(u)
+	uc := app.NewChangePassword(e.w.Users(), e.w.Tokens(), bc, e.sessions, e.w.Tx(), e.clk)
+	_, err = uc.Execute(as("u1", domain.RoleEditor), app.ChangePasswordInput{CurrentPassword: temp + "x", NewPassword: temp})
+	if !errors.Is(err, app.ErrPasswordUnchanged) {
+		t.Errorf("trocar para a mesma senha temporária = %v; want ErrPasswordUnchanged", err)
+	}
+}
+
 func TestChangePassword(t *testing.T) {
 	e := newEnv()
 	e.user(t, "u1", "ana@nelisa.org", "senha-antiga", domain.RoleEditor)
@@ -325,6 +398,10 @@ func TestChangePassword(t *testing.T) {
 
 	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada", NewPassword: "senha-nova-1"}); !errors.Is(err, app.ErrInvalidCredentials) {
 		t.Errorf("wrong current: %v", err)
+	}
+	// A senha atual é conferida antes de tudo: senão, a troca diria se o palpite é a senha.
+	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "errada", NewPassword: "senha-antiga"}); !errors.Is(err, app.ErrInvalidCredentials) {
+		t.Errorf("wrong current, new equal to the real one: %v", err)
 	}
 	if _, err := e.changePassword().Execute(ctx, app.ChangePasswordInput{CurrentPassword: "senha-antiga", NewPassword: "curta"}); !errors.Is(err, domain.ErrPasswordTooShort) {
 		t.Errorf("short new: %v", err)

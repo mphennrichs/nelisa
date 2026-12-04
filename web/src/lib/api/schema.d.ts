@@ -326,7 +326,10 @@ export interface paths {
         /**
          * Troca a própria senha
          * @description Exige a senha atual. Encerra todas as sessões da pessoa, inclusive a
-         *     atual, e devolve uma sessão nova (token de acesso e cookie).
+         *     atual, e devolve uma sessão nova (token de acesso e cookie). Tira a
+         *     marca de senha temporária. A nova precisa ser diferente da atual
+         *     (400 `password_unchanged`). Junto com `GET /api/team/me`, é a única
+         *     rota que a senha temporária alcança.
          */
         post: {
             parameters: {
@@ -405,8 +408,8 @@ export interface paths {
         put?: never;
         /**
          * Cadastra uma pessoa (só Admin)
-         * @description Sem convite nem e-mail (ADR 0001): o Admin define a senha inicial,
-         *     que é temporária (`must_change_password: true`). Registrado na
+         * @description Sem convite nem e-mail (ADR 0001): o Admin define uma Senha
+         *     temporária (`must_change_password: true`). Registrado na
          *     Auditoria (`user.create`).
          */
         post: {
@@ -4116,7 +4119,7 @@ export interface components {
             name: string;
             /** Format: email */
             email: string;
-            /** @description Senha inicial */
+            /** @description Senha temporária */
             password: string;
             role: components["schemas"]["Role"];
         };
@@ -4797,7 +4800,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `forbidden`: a role não permite a ação */
+        /** @description `forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária e só `/me` e a troca respondem */
         Forbidden: {
             headers: {
                 [name: string]: unknown;

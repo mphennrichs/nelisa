@@ -55,6 +55,10 @@ func newRouter(_ config.Config, db Pinger, team teamModule, content contentModul
 		// refresh, logout); todo o resto passa pela autenticação.
 		team.handlers.RegisterAuth(r)
 		r.Group(func(r chi.Router) {
+			r.Use(team.authenticateSelf)
+			team.handlers.RegisterSelf(r)
+		})
+		r.Group(func(r chi.Router) {
 			r.Use(team.authenticate)
 			team.handlers.RegisterAuthenticated(r)
 			content.prop.RegisterTeam(r)

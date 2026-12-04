@@ -161,7 +161,10 @@ paths:
       summary: Troca a própria senha
       description: |
         Exige a senha atual. Encerra todas as sessões da pessoa, inclusive a
-        atual, e devolve uma sessão nova (token de acesso e cookie).
+        atual, e devolve uma sessão nova (token de acesso e cookie). Tira a
+        marca de senha temporária. A nova precisa ser diferente da atual
+        (400 `password_unchanged`). Junto com `GET /api/team/me`, é a única
+        rota que a senha temporária alcança.
       requestBody:
         required: true
         content:
@@ -204,8 +207,8 @@ paths:
       tags: [equipe]
       summary: Cadastra uma pessoa (só Admin)
       description: |
-        Sem convite nem e-mail (ADR 0001): o Admin define a senha inicial,
-        que é temporária (`must_change_password: true`). Registrado na
+        Sem convite nem e-mail (ADR 0001): o Admin define uma Senha
+        temporária (`must_change_password: true`). Registrado na
         Auditoria (`user.create`).
       requestBody:
         required: true
@@ -1993,7 +1996,11 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Token de acesso devolvido por login, bootstrap, refresh ou troca de senha.
+      description: |
+        Token de acesso devolvido por login, bootstrap, refresh ou troca de senha.
+        Com senha temporária (`must_change_password`), toda rota de `/api/team`
+        fora de `/auth`, `GET /me` e `POST /me/password` responde 403
+        `password_change_required` até a troca.
     refreshCookie:
       type: apiKey
       in: cookie
@@ -2066,7 +2073,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`forbidden`: a role não permite a ação"
+      description: "`forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária e só `/me` e a troca respondem"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -2251,7 +2258,7 @@ components:
       properties:
         name: { type: string, maxLength: 120 }
         email: { type: string, format: email }
-        password: { type: string, minLength: 8, description: Senha inicial, temporária }
+        password: { type: string, minLength: 8, description: Senha temporária }
         role: { $ref: "#/components/schemas/Role" }
     UpdateRoleRequest:
       type: object

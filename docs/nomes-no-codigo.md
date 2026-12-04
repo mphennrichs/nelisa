@@ -15,7 +15,7 @@ Esta tabela é a tradução oficial — não invente outra.
 | `ingest/` | Importação, Sincronização (Câmara, Senado) |
 | `contribution/` | Contribuição, Indicação, Atualização de tramitação, Pedido de fonte oficial |
 | `chamber/` | Casa legislativa, Fonte oficial |
-| `team/` | Cadastro de equipe, sessão, 2FA, roles |
+| `team/` | Cadastro de equipe, sessão, Senha temporária, 2FA, roles |
 | `audit/` | Auditoria |
 | `ai/` | Rascunho de IA (interface de provedor + implementação Claude) |
 
@@ -59,6 +59,7 @@ Esta tabela é a tradução oficial — não invente outra.
 | Pedido de fonte oficial | `SourceRequest` |
 | Código de acompanhamento | `TrackingCode` |
 | Leitor / Editor / Revisor / Admin | `Reader` / `Editor` / `Reviewer` / `Admin` |
+| Senha temporária | `MustChangePassword` (`must_change_password`) |
 | Auditoria | `Audit` |
 | Autoria editorial | `EditorialAuthorship` |
 | Imagem de compartilhamento | `ShareImage` |

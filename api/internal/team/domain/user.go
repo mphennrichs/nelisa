@@ -72,8 +72,8 @@ type User struct {
 	Email        string
 	PasswordHash string
 	Role         Role
-	// MustChangePassword marca senha definida pelo Admin (temporária). Ainda
-	// não é aplicada: a troca obrigatória é a issue #11.
+	// MustChangePassword marca a Senha temporária, definida pelo Admin no
+	// cadastro ou no reset.
 	MustChangePassword bool
 	// SessionsValidAfter: tokens emitidos antes deste instante são
 	// recusados, então trocar ou resetar a senha encerra todas as sessões.
