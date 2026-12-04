@@ -63,6 +63,11 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &session) != nil {
 		t.Fatalf("login: %d %s", w.Code, w.Body)
 	}
+	// Sem trocar a temporária, a Bia nem chegaria à checagem de role.
+	w = do("POST", "/api/team/me/password", `{"current_password":"temporaria","new_password":"senha-da-bia"}`, session.AccessToken, nil)
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &session) != nil {
+		t.Fatalf("change password: %d %s", w.Code, w.Body)
+	}
 	editorTok := session.AccessToken
 	var cookie *http.Cookie
 	for _, c := range w.Result().Cookies() {
@@ -73,7 +78,7 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	if cookie == nil {
 		t.Fatal("no refresh cookie")
 	}
-	if w := do("PATCH", "/api/team/users/"+created.ID, `{"role":"admin"}`, editorTok, nil); w.Code != http.StatusForbidden {
+	if w := do("PATCH", "/api/team/users/"+created.ID, `{"role":"admin"}`, editorTok, nil); w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), `"code":"forbidden"`) {
 		t.Fatalf("editor promoting herself: %d %s", w.Code, w.Body)
 	}
 	if w := do("POST", "/api/team/auth/refresh", "", "", cookie); w.Code != http.StatusOK {
@@ -121,7 +126,7 @@ func assertNoSecretsInAudit(t *testing.T, pool *pgxpool.Pool) {
 	if err := pool.QueryRow(context.Background(), "SELECT coalesce(string_agg(metadata::text, ' '), '') FROM audit.events").Scan(&dump); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"temporaria", "senha-forte", "$2a$"} {
+	for _, secret := range []string{"temporaria", "senha-forte", "senha-da-bia", "$2a$"} {
 		if strings.Contains(dump, secret) {
 			t.Fatalf("audit metadata carries a secret (%q): %s", secret, dump)
 		}
