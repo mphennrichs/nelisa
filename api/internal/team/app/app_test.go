@@ -215,7 +215,7 @@ func TestLoginIsAudited(t *testing.T) {
 		inTx                                        bool
 	}{
 		{"u1", app.ActionUserLogin, "user", "u1", "", true},
-		{"", app.ActionUserLoginFailed, "user", "u1", app.LoginFailedPassword, false},
+		{"", app.ActionUserLoginFailed, "user", "u1", app.LoginFailedInvalidPassword, false},
 		{"", app.ActionUserLoginFailed, "login", app.LoginFailedUnknownEmail, app.LoginFailedUnknownEmail, false},
 		{"", app.ActionUserLoginFailed, "user", "u1", app.LoginFailedDeactivated, false},
 	}
@@ -244,6 +244,20 @@ func TestLoginFailsWithoutAudit(t *testing.T) {
 	}
 	if n := len(e.w.TokensOf("u1")); n != 0 {
 		t.Errorf("a sessão ficou sem o evento: %d sessões", n)
+	}
+}
+
+func TestFailedLoginFailsWithoutAudit(t *testing.T) {
+	e := newEnv()
+	e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleEditor)
+	e.w.AuditErr = errors.New("auditoria fora do ar")
+	for _, in := range []app.LoginInput{
+		{Email: "ana@nelisa.org", Password: "senha-errada"},
+		{Email: "ninguem@nelisa.org", Password: "senha-certa"},
+	} {
+		if _, err := e.login().Execute(context.Background(), in); err == nil || errors.Is(err, app.ErrInvalidCredentials) {
+			t.Errorf("%s: falha sem registro respondeu %v; want erro da Auditoria", in.Email, err)
+		}
 	}
 }
 

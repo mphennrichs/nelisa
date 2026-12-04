@@ -36,20 +36,16 @@ func NewLogin(users UserRepo, hasher PasswordHasher, sessions *Sessions, tx TxRu
 
 // Motivos de falha de login gravados na Auditoria.
 const (
-	LoginFailedUnknownEmail = "unknown_email"
-	LoginFailedPassword     = "invalid_password"
-	LoginFailedDeactivated  = "deactivated"
+	LoginFailedUnknownEmail    = "unknown_email"
+	LoginFailedInvalidPassword = "invalid_password"
+	LoginFailedDeactivated     = "deactivated"
 )
 
 // failed grava a falha e devolve errOut, ou o erro da Auditoria: sem o
 // registro, a resposta não sai.
-func (uc *Login) failed(ctx context.Context, userID, reason string, errOut error) error {
-	target, id := targetUser, userID
-	if userID == "" {
-		target, id = targetLogin, LoginFailedUnknownEmail
-	}
+func (uc *Login) failed(ctx context.Context, targetType, targetID, reason string, errOut error) error {
 	err := uc.audit.Record(ctx, AuditEvent{
-		Action: ActionUserLoginFailed, TargetType: target, TargetID: id,
+		Action: ActionUserLoginFailed, TargetType: targetType, TargetID: targetID,
 		Metadata: map[string]any{"reason": reason},
 	})
 	if err != nil {
@@ -69,16 +65,16 @@ func (uc *Login) Execute(ctx context.Context, in LoginInput) (Session, error) {
 	user, err := uc.users.FindByEmail(ctx, in.Email)
 	if errors.Is(err, domain.ErrUserNotFound) {
 		uc.hasher.Verify(in.Password, uc.dummyHash())
-		return Session{}, uc.failed(ctx, "", LoginFailedUnknownEmail, ErrInvalidCredentials)
+		return Session{}, uc.failed(ctx, targetLogin, LoginFailedUnknownEmail, LoginFailedUnknownEmail, ErrInvalidCredentials)
 	}
 	if err != nil {
 		return Session{}, fmt.Errorf("buscando usuário: %w", err)
 	}
 	if !uc.hasher.Verify(in.Password, user.PasswordHash) {
-		return Session{}, uc.failed(ctx, user.ID, LoginFailedPassword, ErrInvalidCredentials)
+		return Session{}, uc.failed(ctx, targetUser, user.ID, LoginFailedInvalidPassword, ErrInvalidCredentials)
 	}
 	if !user.Active() {
-		return Session{}, uc.failed(ctx, user.ID, LoginFailedDeactivated, ErrAccountDeactivated)
+		return Session{}, uc.failed(ctx, targetUser, user.ID, LoginFailedDeactivated, ErrAccountDeactivated)
 	}
 	var s Session
 	err = uc.tx.WithinTx(ctx, func(ctx context.Context) error {
