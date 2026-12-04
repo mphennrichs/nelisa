@@ -263,7 +263,7 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   senha e não passa por isso.
 - Login na Auditoria (#13): o login com sucesso grava `user.login` na mesma
   transação da sessão; a falha grava `user.login_failed` sem ator, com o
-  motivo (`invalid_password`, `deactivated`). E-mail sem conta vira alvo
+  motivo (`invalid_password`, `deactivated`, `unknown_email`). E-mail sem conta vira alvo
   `login/unknown_email`: o que foi digitado nunca é gravado, e a gravação
   existe nos dois caminhos para o tempo de resposta não revelar quem tem
   conta. Sem o evento gravado, o login não sai.

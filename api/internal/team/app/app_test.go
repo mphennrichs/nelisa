@@ -235,29 +235,31 @@ func TestLoginIsAudited(t *testing.T) {
 	}
 }
 
-func TestLoginFailsWithoutAudit(t *testing.T) {
-	e := newEnv()
-	e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleEditor)
-	e.w.AuditErr = errors.New("auditoria fora do ar")
-	if _, err := e.login().Execute(context.Background(), app.LoginInput{Email: "ana@nelisa.org", Password: "senha-certa"}); err == nil {
-		t.Fatal("login sem Auditoria passou")
-	}
-	if n := len(e.w.TokensOf("u1")); n != 0 {
-		t.Errorf("a sessão ficou sem o evento: %d sessões", n)
-	}
-}
-
-func TestFailedLoginFailsWithoutAudit(t *testing.T) {
-	e := newEnv()
-	e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleEditor)
-	e.w.AuditErr = errors.New("auditoria fora do ar")
-	for _, in := range []app.LoginInput{
-		{Email: "ana@nelisa.org", Password: "senha-errada"},
-		{Email: "ninguem@nelisa.org", Password: "senha-certa"},
+func TestLoginRollsBackWhenAuditFails(t *testing.T) {
+	for _, c := range []struct {
+		name        string
+		in          app.LoginInput
+		deactivated bool
+	}{
+		{"success", app.LoginInput{Email: "ana@nelisa.org", Password: "senha-certa"}, false},
+		{"wrong password", app.LoginInput{Email: "ana@nelisa.org", Password: "senha-errada"}, false},
+		{"unknown email", app.LoginInput{Email: "ninguem@nelisa.org", Password: "senha-certa"}, false},
+		{"deactivated", app.LoginInput{Email: "ana@nelisa.org", Password: "senha-certa"}, true},
 	} {
-		if _, err := e.login().Execute(context.Background(), in); err == nil || errors.Is(err, app.ErrInvalidCredentials) {
-			t.Errorf("%s: falha sem registro respondeu %v; want erro da Auditoria", in.Email, err)
-		}
+		t.Run(c.name, func(t *testing.T) {
+			e := newEnv()
+			u := e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleEditor)
+			if c.deactivated {
+				u.Deactivate(e.clk.Now())
+				e.w.Put(u)
+			}
+			e.w.AuditErr = fakes.ErrBoom
+			_, err := e.login().Execute(context.Background(), c.in)
+			check(t, "login", err, fakes.ErrBoom)
+			if n := len(e.w.TokensOf("u1")); n != 0 {
+				t.Errorf("session opened without its audit event: %d", n)
+			}
+		})
 	}
 }
 
