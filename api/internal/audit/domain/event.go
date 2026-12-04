@@ -13,7 +13,8 @@ var ErrInvalidEvent = errors.New("audit: evento sem ação ou alvo")
 
 // Event é um registro de Auditoria.
 type Event struct {
-	// ActorID é o usuário da equipe que agiu; vazio quando é o sistema.
+	// ActorID é o usuário da equipe que agiu; vazio quando é o sistema ou
+	// uma tentativa anônima, como um login que falhou.
 	ActorID string
 	// Action no formato "<alvo>.<verbo>", ex.: "user.create".
 	Action     string
