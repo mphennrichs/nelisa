@@ -157,6 +157,170 @@ func TestUsersUpdatePasswordGuardsConcurrentChange(t *testing.T) {
 	}
 }
 
+func TestUsersTwoFactor(t *testing.T) {
+	pool, _ := testdb.New(t)
+	users := store.NewUsers(pool)
+	ctx := context.Background()
+	u := mkUser(t, users, id1, "a@nelisa.org", domain.RoleReviewer)
+
+	_ = u.StartTwoFactorSetup([]byte("chave-velha"))
+	if err := users.StartTwoFactorSetup(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AcceptTwoFactorCode(ctx, u, 10, t0, t0); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
+		t.Errorf("a pending setup accepts no login code: %v", err)
+	}
+	stale := u
+	stale.EnableTwoFactor(10, t0)
+	_ = u.StartTwoFactorSetup([]byte("chave-selada"))
+	if err := users.StartTwoFactorSetup(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.EnableTwoFactor(ctx, stale); !errors.Is(err, domain.ErrTwoFactorSetupChanged) {
+		t.Errorf("enabling a replaced key: %v", err)
+	}
+	// Um reset de senha posterior à leitura não é desfeito pela ativação.
+	later := t0.Add(time.Minute)
+	reset := u
+	reset.ResetPassword("outro-hash", later)
+	if err := users.UpdatePassword(ctx, reset, u.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
+	u.EnableTwoFactor(10, t0)
+	if err := users.EnableTwoFactor(ctx, u); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := users.FindByID(ctx, id1)
+	if string(got.TwoFactorSecret) != "chave-selada" || !got.TwoFactorEnabledAt.Equal(t0) || got.TwoFactorLastStep != 10 || !got.SessionsValidAfter.Equal(later) {
+		t.Fatalf("enabled = %+v", got)
+	}
+	if err := users.StartTwoFactorSetup(ctx, u); !errors.Is(err, domain.ErrTwoFactorAlreadyEnabled) {
+		t.Errorf("setup over an active 2FA: %v", err)
+	}
+
+	// O desafio é de depois do reset de senha (later).
+	iat := later
+	for _, step := range []int64{10, 9} {
+		if err := users.AcceptTwoFactorCode(ctx, u, step, iat, t0); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
+			t.Errorf("step %d after 10: %v", step, err)
+		}
+	}
+	otherKey := u
+	otherKey.TwoFactorSecret = []byte("chave-velha")
+	if err := users.AcceptTwoFactorCode(ctx, otherKey, 11, iat, t0); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
+		t.Errorf("code checked against a replaced key: %v", err)
+	}
+	if err := users.AcceptTwoFactorCode(ctx, u, 11, iat.Add(-time.Millisecond), t0); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
+		t.Errorf("challenge from before a session cut: %v", err)
+	}
+	// Dois logins com o mesmo código ao mesmo tempo: só um passa.
+	errs := make([]error, 2)
+	var wg sync.WaitGroup
+	for i := range errs {
+		wg.Add(1)
+		go func() { defer wg.Done(); errs[i] = users.AcceptTwoFactorCode(ctx, u, 11, iat, t0) }()
+	}
+	wg.Wait()
+	if (errs[0] == nil) == (errs[1] == nil) {
+		t.Errorf("same code twice at once: %v", errs)
+	}
+
+	for i := 1; i < domain.MaxTwoFactorFailures; i++ {
+		if until, err := users.RejectTwoFactorCode(ctx, id1, t0); err != nil || until != nil {
+			t.Fatalf("failure %d: %v, %v", i, until, err)
+		}
+	}
+	until, err := users.RejectTwoFactorCode(ctx, id1, t0)
+	if err != nil || until == nil || !until.Equal(t0.Add(domain.TwoFactorLockout)) {
+		t.Fatalf("lock: %v, %v", until, err)
+	}
+	got, _ = users.FindByID(ctx, id1)
+	if !got.TwoFactorLocked(t0) || got.TwoFactorFailures != domain.MaxTwoFactorFailures {
+		t.Errorf("locked user = %+v", got)
+	}
+	if err := users.AcceptTwoFactorCode(ctx, u, 12, iat, t0.Add(time.Minute)); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
+		t.Errorf("right code while locked: %v", err)
+	}
+	// Sem acerto no meio, o bloqueio seguinte dobra.
+	var next *time.Time
+	for range domain.MaxTwoFactorFailures {
+		if next, err = users.RejectTwoFactorCode(ctx, id1, *until); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if next == nil || !next.Equal(until.Add(2*domain.TwoFactorLockout)) {
+		t.Fatalf("second lock until %v", next)
+	}
+	// Errados seguidos: um acerto no meio zera a conta.
+	for range domain.MaxTwoFactorFailures - 1 {
+		_, _ = users.RejectTwoFactorCode(ctx, id1, *next)
+	}
+	if err := users.AcceptTwoFactorCode(ctx, u, 12, iat, *next); err != nil {
+		t.Errorf("right code after the lock: %v", err)
+	}
+	if until, err := users.RejectTwoFactorCode(ctx, id1, *next); err != nil || until != nil {
+		t.Errorf("one failure after an accepted code locks: %v, %v", until, err)
+	}
+	if got, _ := users.FindByID(ctx, id1); got.TwoFactorFailures != 1 || got.TwoFactorLastStep != 12 {
+		t.Errorf("an accepted code clears the failures: %+v", got)
+	}
+	deactivated := got
+	deactivated.Deactivate(*next)
+	if err := users.UpdateDeactivation(ctx, deactivated); err != nil {
+		t.Fatal(err)
+	}
+	if err := users.AcceptTwoFactorCode(ctx, u, 13, iat, *next); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
+		t.Errorf("deactivated account: %v", err)
+	}
+
+	got.ResetTwoFactor(t0.Add(time.Hour))
+	if err := users.ResetTwoFactor(ctx, got); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = users.FindByID(ctx, id1)
+	if got.TwoFactorSecret != nil || got.TwoFactorEnabled() || got.TwoFactorLastStep != 0 || got.TwoFactorFailures != 0 || got.TwoFactorLockedUntil != nil {
+		t.Errorf("reset = %+v", got)
+	}
+	// O reset corta as sessões, mas nunca para trás de um corte mais novo.
+	if !got.SessionsValidAfter.Equal(t0.Add(time.Hour)) {
+		t.Errorf("sessions_valid_after after reset = %v", got.SessionsValidAfter)
+	}
+	older := got
+	older.ResetTwoFactor(t0)
+	if err := users.ResetTwoFactor(ctx, older); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := users.FindByID(ctx, id1); !again.SessionsValidAfter.Equal(*got.SessionsValidAfter) {
+		t.Errorf("an older reset moved the cut back: %v", again.SessionsValidAfter)
+	}
+	// Ativar corta as sessões abertas só com a senha.
+	ed := mkUser(t, users, id3, "c@nelisa.org", domain.RoleAdmin)
+	_ = ed.StartTwoFactorSetup([]byte("chave"))
+	if err := users.StartTwoFactorSetup(ctx, ed); err != nil {
+		t.Fatal(err)
+	}
+	ed.EnableTwoFactor(1, t0.Add(2*time.Hour))
+	if err := users.EnableTwoFactor(ctx, ed); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := users.FindByID(ctx, id3); got.SessionsValidAfter == nil || !got.SessionsValidAfter.Equal(t0.Add(2*time.Hour)) {
+		t.Errorf("enable cuts sessions: %v", got.SessionsValidAfter)
+	}
+	nobody := domain.User{ID: id2, SessionsValidAfter: &t0}
+	for name, err := range map[string]error{
+		"setup":  users.StartTwoFactorSetup(ctx, nobody),
+		"enable": users.EnableTwoFactor(ctx, nobody),
+		"reset":  users.ResetTwoFactor(ctx, nobody),
+	} {
+		if !errors.Is(err, domain.ErrUserNotFound) {
+			t.Errorf("%s unknown user: %v", name, err)
+		}
+	}
+	if _, err := users.RejectTwoFactorCode(ctx, id2, t0); !errors.Is(err, domain.ErrUserNotFound) {
+		t.Errorf("reject unknown user: %v", err)
+	}
+}
+
 func TestRefreshTokens(t *testing.T) {
 	pool, _ := testdb.New(t)
 	users := store.NewUsers(pool)

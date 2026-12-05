@@ -60,6 +60,7 @@ Esta tabela é a tradução oficial — não invente outra.
 | Código de acompanhamento | `TrackingCode` |
 | Leitor / Editor / Revisor / Admin | `Reader` / `Editor` / `Reviewer` / `Admin` |
 | Senha temporária | `MustChangePassword` (`must_change_password`) |
+| 2FA | `TwoFactor` (`two_factor_*`) |
 | Auditoria | `Audit` |
 | Autoria editorial | `EditorialAuthorship` |
 | Imagem de compartilhamento | `ShareImage` |

@@ -3,6 +3,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/netip"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/mphennrichs/nelisa/api/internal/platform/secretbox"
 	"github.com/mphennrichs/nelisa/api/internal/platform/turnstile"
 )
 
@@ -31,6 +33,9 @@ type Config struct {
 	ListenAddr string
 	// JWTSecret assina os tokens de acesso. Obrigatório só no modo api.
 	JWTSecret string
+	// TOTPEncryptionKey cifra no banco a chave do 2FA de cada pessoa
+	// (TOTP_ENCRYPTION_KEY, 32 bytes em base64). Obrigatório só no modo api.
+	TOTPEncryptionKey []byte
 	// BootstrapToken libera a criação do primeiro Admin (POST
 	// /api/team/auth/bootstrap) enquanto não há nenhum usuário. Opcional:
 	// vazio desliga o bootstrap. Depois do primeiro Admin, pode ser removido.
@@ -117,6 +122,11 @@ func Load(getenv Getenv, requireSecret bool) (Config, error) {
 		case base != nil && base.Scheme == "https" && len(c.JWTSecret) < MinSecretBytes:
 			errs = append(errs, fmt.Errorf("JWT_SECRET precisa de pelo menos %d bytes", MinSecretBytes))
 		}
+		key, err := base64.StdEncoding.DecodeString(strings.TrimSpace(getenv("TOTP_ENCRYPTION_KEY")))
+		if err != nil || len(key) != secretbox.KeyBytes {
+			errs = append(errs, fmt.Errorf("TOTP_ENCRYPTION_KEY precisa ser %d bytes em base64 (openssl rand -base64 32)", secretbox.KeyBytes))
+		}
+		c.TOTPEncryptionKey = key
 	}
 
 	if base != nil && base.Scheme == "https" && c.BootstrapToken != "" {

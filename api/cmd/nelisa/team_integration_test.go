@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/base32"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/mphennrichs/nelisa/api/internal/platform/httpx"
 	"github.com/mphennrichs/nelisa/api/internal/platform/testdb"
 	teamapp "github.com/mphennrichs/nelisa/api/internal/team/app"
+	teamdomain "github.com/mphennrichs/nelisa/api/internal/team/domain"
 )
 
 // Teste de ponta a ponta com o Postgres real: roteador, casos de uso, stores
@@ -27,7 +30,7 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	cfg := testConfig()
 	cfg.BootstrapToken = "segredo-de-bootstrap-e2e"
 	clk := clock.System{}
-	h := newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk), clk, logger), fakeContent(logger), logger)
+	h := newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk, testBox()), clk, logger), fakeContent(logger), logger)
 
 	do := func(method, path, body, bearer string, cookie *http.Cookie) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -58,6 +61,22 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 		t.Fatalf("bootstrap: %d %s", w.Code, w.Body)
 	}
 	adminID, adminTok := session.User.ID, session.AccessToken
+	if w := do("GET", "/api/team/users", "", adminTok, nil); w.Code != http.StatusForbidden || code(w) != "two_factor_setup_required" {
+		t.Fatalf("admin before 2FA: %d %s", w.Code, w.Body)
+	}
+	secret, adminTok := enrollTwoFactor(t, h, adminTok)
+
+	// Com 2FA, a senha só rende o desafio; o código do passo seguinte
+	// (o da ativação já foi gasto) abre a sessão.
+	w = do("POST", "/api/team/auth/login", `{"email":"ana@nelisa.org","password":"senha-forte"}`, "", nil)
+	var challenge struct{ Challenge string }
+	if w.Code != http.StatusAccepted || json.Unmarshal(w.Body.Bytes(), &challenge) != nil {
+		t.Fatalf("login with 2FA: %d %s", w.Code, w.Body)
+	}
+	next := teamdomain.TOTPCode(secret, teamdomain.TOTPStep(time.Now())+1)
+	if w := do("POST", "/api/team/auth/login/2fa", `{"challenge":"`+challenge.Challenge+`","code":"`+next+`"}`, "", nil); w.Code != http.StatusOK {
+		t.Fatalf("2fa code: %d %s", w.Code, w.Body)
+	}
 
 	w = do("POST", "/api/team/users", `{"name":"Bia","email":"bia@nelisa.org","password":"temporaria","role":"editor"}`, adminTok, nil)
 	var created struct{ ID string }
@@ -110,6 +129,9 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	if w := do("PATCH", "/api/team/users/"+created.ID, `{"role":"reviewer"}`, adminTok, nil); w.Code != http.StatusOK {
 		t.Fatalf("role: %d %s", w.Code, w.Body)
 	}
+	if w := do("POST", "/api/team/users/"+created.ID+"/2fa/reset", "", adminTok, nil); w.Code != http.StatusNoContent {
+		t.Fatalf("2fa reset: %d %s", w.Code, w.Body)
+	}
 	if w := do("POST", "/api/team/users/"+created.ID+"/password", `{"password":"nova-temporaria"}`, adminTok, nil); w.Code != http.StatusNoContent {
 		t.Fatalf("reset: %d %s", w.Code, w.Body)
 	}
@@ -147,25 +169,63 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	if logins == 0 {
 		t.Error("o login não foi auditado")
 	}
-	want := []string{teamapp.ActionUserCreate, teamapp.ActionUserRoleChange, teamapp.ActionUserPasswordReset, teamapp.ActionUserDeactivate}
+	want := []string{teamapp.ActionUserCreate, teamapp.ActionUserRoleChange, teamapp.ActionUserTwoFactorReset, teamapp.ActionUserPasswordReset, teamapp.ActionUserDeactivate}
 	if strings.Join(actions, ",") != strings.Join(want, ",") {
 		t.Errorf("audit = %v, want %v", actions, want)
 	}
-	if boot, _ := auditstore.New(pool).ListByTarget(context.Background(), "user", adminID); len(boot) != 1 || boot[0].Action != teamapp.ActionUserBootstrap {
-		t.Errorf("bootstrap audit = %+v", boot)
+	var adminActions []string
+	admin, _ := auditstore.New(pool).ListByTarget(context.Background(), "user", adminID)
+	for _, e := range admin {
+		adminActions = append(adminActions, e.Action)
 	}
-	assertNoSecretsInAudit(t, pool)
+	if want := []string{teamapp.ActionUserBootstrap, teamapp.ActionUserTwoFactorEnable, teamapp.ActionUserLoginChallenge, teamapp.ActionUserLogin}; strings.Join(adminActions, ",") != strings.Join(want, ",") {
+		t.Errorf("admin audit = %v, want %v", adminActions, want)
+	}
+	assertNoSecretsInAudit(t, pool, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret))
 }
 
-func assertNoSecretsInAudit(t *testing.T, pool *pgxpool.Pool) {
+func assertNoSecretsInAudit(t *testing.T, pool *pgxpool.Pool, more ...string) {
 	t.Helper()
 	var dump string
 	if err := pool.QueryRow(context.Background(), "SELECT coalesce(string_agg(metadata::text, ' '), '') FROM audit.events").Scan(&dump); err != nil {
 		t.Fatal(err)
 	}
-	for _, secret := range []string{"temporaria", "senha-forte", "senha-da-bia", "$2a$"} {
+	for _, secret := range append([]string{"temporaria", "senha-forte", "senha-da-bia", "$2a$"}, more...) {
 		if strings.Contains(dump, secret) {
 			t.Fatalf("audit metadata carries a secret (%q): %s", secret, dump)
 		}
 	}
+}
+
+// enrollTwoFactor ativa o 2FA de quem tem token e devolve a chave e o
+// token da sessão nova (a ativação encerra as outras).
+func enrollTwoFactor(t *testing.T, h http.Handler, token string) (secret []byte, newToken string) {
+	t.Helper()
+	call := func(path, body string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest("POST", path, strings.NewReader(body))
+		r.RemoteAddr = "192.0.2.250:1234"
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		return w
+	}
+	var setup struct {
+		Secret string `json:"secret"`
+	}
+	w := call("/api/team/me/2fa/setup", "")
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &setup) != nil {
+		t.Fatalf("2fa setup: %d %s", w.Code, w.Body)
+	}
+	secret, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(setup.Secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	w = call("/api/team/me/2fa/confirm", `{"code":"`+teamdomain.TOTPCode(secret, teamdomain.TOTPStep(time.Now()))+`"}`)
+	var s struct {
+		AccessToken string `json:"access_token"`
+	}
+	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &s) != nil {
+		t.Fatalf("2fa confirm: %d %s", w.Code, w.Body)
+	}
+	return secret, s.AccessToken
 }

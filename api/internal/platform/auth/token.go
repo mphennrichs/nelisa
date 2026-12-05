@@ -14,9 +14,16 @@ import (
 // revogá-lo um a um: a renovação passa pelo refresh token, que é revogável.
 const AccessTokenTTL = 15 * time.Minute
 
+// ChallengeTTL é o prazo para digitar o código do 2FA depois de acertar a
+// senha.
+const ChallengeTTL = 5 * time.Minute
+
 const (
 	issuer   = "nelisa"
 	audience = "nelisa-api"
+	// challengeAudience separa o desafio do 2FA do token de acesso: um não
+	// passa pelo Verify do outro.
+	challengeAudience = "nelisa-2fa"
 )
 
 // ErrInvalidToken cobre token ausente, mal formado, expirado ou com
@@ -55,15 +62,33 @@ func NewTokens(secret string, clk clock.Clock) Tokens {
 
 // Issue assina um token de acesso. Devolve também quando ele expira.
 func (t Tokens) Issue(userID string, role Role) (string, time.Time, error) {
+	return t.issue(userID, role, audience, AccessTokenTTL)
+}
+
+// IssueChallenge assina o desafio do 2FA: prova só que a senha de userID
+// conferiu, e não abre nenhuma rota.
+func (t Tokens) IssueChallenge(userID string) (string, time.Time, error) {
+	return t.issue(userID, "", challengeAudience, ChallengeTTL)
+}
+
+// Verify confere assinatura, algoritmo, emissor, audiência e validade.
+func (t Tokens) Verify(token string) (Claims, error) { return t.verify(token, audience) }
+
+// VerifyChallenge é o Verify do desafio do 2FA; Claims.Role vem vazio.
+func (t Tokens) VerifyChallenge(token string) (Claims, error) {
+	return t.verify(token, challengeAudience)
+}
+
+func (t Tokens) issue(userID string, role Role, aud string, ttl time.Duration) (string, time.Time, error) {
 	now := t.clock.Now().UTC().Truncate(time.Millisecond)
-	exp := now.Add(AccessTokenTTL)
+	exp := now.Add(ttl)
 	c := jwtClaims{
 		Role:       string(role),
 		IssuedAtMs: now.UnixMilli(),
 		RegisteredClaims: jwt.RegisteredClaims{
 			Subject:   userID,
 			Issuer:    issuer,
-			Audience:  jwt.ClaimStrings{audience},
+			Audience:  jwt.ClaimStrings{aud},
 			IssuedAt:  jwt.NewNumericDate(now),
 			ExpiresAt: jwt.NewNumericDate(exp),
 		},
@@ -75,15 +100,14 @@ func (t Tokens) Issue(userID string, role Role) (string, time.Time, error) {
 	return s, exp, nil
 }
 
-// Verify confere assinatura, algoritmo, emissor, audiência e validade.
-func (t Tokens) Verify(token string) (Claims, error) {
+func (t Tokens) verify(token, aud string) (Claims, error) {
 	c := &jwtClaims{}
 	_, err := jwt.ParseWithClaims(token, c, func(*jwt.Token) (any, error) { return t.secret, nil },
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 		jwt.WithExpirationRequired(),
 		jwt.WithIssuedAt(),
 		jwt.WithIssuer(issuer),
-		jwt.WithAudience(audience),
+		jwt.WithAudience(aud),
 		jwt.WithTimeFunc(t.clock.Now),
 	)
 	if err != nil || c.IssuedAtMs <= 0 || c.Subject == "" {
