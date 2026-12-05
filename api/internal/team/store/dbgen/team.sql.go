@@ -47,6 +47,20 @@ func (q *Queries) AcceptTwoFactorCode(ctx context.Context, arg AcceptTwoFactorCo
 	return result.RowsAffected(), nil
 }
 
+const addTwoFactorFailure = `-- name: AddTwoFactorFailure :one
+UPDATE team.users SET two_factor_failures = two_factor_failures + 1
+WHERE id = $1
+RETURNING two_factor_failures
+`
+
+// Na mesma escrita, para tentativas em paralelo não se perderem.
+func (q *Queries) AddTwoFactorFailure(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, addTwoFactorFailure, id)
+	var two_factor_failures int32
+	err := row.Scan(&two_factor_failures)
+	return two_factor_failures, err
+}
+
 const countAdmins = `-- name: CountAdmins :one
 SELECT count(*) FROM team.users WHERE role = 'admin' AND deactivated_at IS NULL
 `
@@ -57,20 +71,6 @@ func (q *Queries) CountAdmins(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
-}
-
-const countTwoFactorFailure = `-- name: CountTwoFactorFailure :one
-UPDATE team.users SET two_factor_failures = two_factor_failures + 1
-WHERE id = $1
-RETURNING two_factor_failures
-`
-
-// Na mesma escrita, para tentativas em paralelo não se perderem.
-func (q *Queries) CountTwoFactorFailure(ctx context.Context, id string) (int32, error) {
-	row := q.db.QueryRow(ctx, countTwoFactorFailure, id)
-	var two_factor_failures int32
-	err := row.Scan(&two_factor_failures)
-	return two_factor_failures, err
 }
 
 const countUsers = `-- name: CountUsers :one
@@ -166,6 +166,7 @@ SET two_factor_enabled_at = $1,
     two_factor_locked_until = NULL,
     sessions_valid_after = GREATEST(sessions_valid_after, $3::timestamptz)
 WHERE id = $4 AND two_factor_enabled_at IS NULL AND two_factor_secret = $5
+  AND NOT must_change_password
 `
 
 type EnableTwoFactorParams struct {
@@ -176,8 +177,9 @@ type EnableTwoFactorParams struct {
 	TwoFactorSecret    []byte
 }
 
-// Só com a chave que o código conferiu: uma ativação recomeçada em paralelo
-// não é ativada com a chave velha. O corte de sessões nunca volta atrás.
+// Só com a chave que o código conferiu (uma ativação recomeçada em paralelo
+// não é ativada com a chave velha) e sem senha temporária, que um reset de
+// senha no meio-tempo pode ter posto. O corte de sessões nunca volta atrás.
 func (q *Queries) EnableTwoFactor(ctx context.Context, arg EnableTwoFactorParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enableTwoFactor,
 		arg.EnabledAt,

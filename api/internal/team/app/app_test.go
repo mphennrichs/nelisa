@@ -409,6 +409,9 @@ func TestGetMe(t *testing.T) {
 	if _, err := me.Execute(context.Background(), app.GetMeInput{}); !errors.Is(err, app.ErrUnauthenticated) {
 		t.Errorf("no actor: %v", err)
 	}
+	if _, err := me.Execute(as("ninguem", domain.RoleEditor), app.GetMeInput{}); !errors.Is(err, app.ErrUnauthenticated) {
+		t.Errorf("actor without a user: %v", err)
+	}
 }
 
 // --- change password ---

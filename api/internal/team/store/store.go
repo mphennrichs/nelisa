@@ -175,7 +175,7 @@ func (s *Users) AcceptTwoFactorCode(ctx context.Context, u domain.User, step int
 }
 
 func (s *Users) RejectTwoFactorCode(ctx context.Context, id string, now time.Time) (*time.Time, error) {
-	failures, err := s.q(ctx).CountTwoFactorFailure(ctx, id)
+	failures, err := s.q(ctx).AddTwoFactorFailure(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrUserNotFound
 	}

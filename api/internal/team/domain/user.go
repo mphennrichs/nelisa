@@ -31,9 +31,9 @@ var (
 	// ErrTwoFactorSetupChanged: a ativação recomeçou (chave nova) entre o
 	// código e a gravação.
 	ErrTwoFactorSetupChanged = errors.New("team: a ativação do 2FA mudou nesse meio-tempo; comece de novo")
-	// ErrTwoFactorCodeStale: o código já foi usado, ou os códigos foram
-	// bloqueados entre a conferência e a gravação.
-	ErrTwoFactorCodeStale = errors.New("team: código do 2FA já usado")
+	// ErrTwoFactorCodeStale: o que o login leu (passo, bloqueio, chave, corte
+	// de sessão) mudou antes da gravação.
+	ErrTwoFactorCodeStale = errors.New("team: código do 2FA não vale mais")
 )
 
 // Códigos de 2FA errados contam por pessoa, não por IP: com a senha vazada,

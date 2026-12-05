@@ -58,15 +58,17 @@ UPDATE team.users SET two_factor_secret = sqlc.arg(two_factor_secret)
 WHERE id = sqlc.arg(id) AND two_factor_enabled_at IS NULL;
 
 -- name: EnableTwoFactor :execrows
--- Só com a chave que o código conferiu: uma ativação recomeçada em paralelo
--- não é ativada com a chave velha. O corte de sessões nunca volta atrás.
+-- Só com a chave que o código conferiu (uma ativação recomeçada em paralelo
+-- não é ativada com a chave velha) e sem senha temporária, que um reset de
+-- senha no meio-tempo pode ter posto. O corte de sessões nunca volta atrás.
 UPDATE team.users
 SET two_factor_enabled_at = sqlc.arg(enabled_at),
     two_factor_last_step = sqlc.arg(last_step),
     two_factor_failures = 0,
     two_factor_locked_until = NULL,
     sessions_valid_after = GREATEST(sessions_valid_after, sqlc.arg(sessions_valid_after)::timestamptz)
-WHERE id = sqlc.arg(id) AND two_factor_enabled_at IS NULL AND two_factor_secret = sqlc.arg(two_factor_secret);
+WHERE id = sqlc.arg(id) AND two_factor_enabled_at IS NULL AND two_factor_secret = sqlc.arg(two_factor_secret)
+  AND NOT must_change_password;
 
 -- name: ResetTwoFactor :execrows
 UPDATE team.users
@@ -92,7 +94,7 @@ WHERE id = sqlc.arg(id)
   AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= sqlc.arg(now)::timestamptz)
   AND (sessions_valid_after IS NULL OR sessions_valid_after <= sqlc.arg(challenge_issued_at)::timestamptz);
 
--- name: CountTwoFactorFailure :one
+-- name: AddTwoFactorFailure :one
 -- Na mesma escrita, para tentativas em paralelo não se perderem.
 UPDATE team.users SET two_factor_failures = two_factor_failures + 1
 WHERE id = $1

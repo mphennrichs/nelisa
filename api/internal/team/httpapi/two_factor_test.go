@@ -33,7 +33,7 @@ func TestLoginWithTwoFactorEndpoint(t *testing.T) {
 		return s.do(req{method: "POST", path: "/api/team/auth/login/2fa", body: `{"challenge":"` + challenge + `","code":"` + code + `"}`})
 	}
 	wantError(t, login2fa(c.Challenge, "000000"), http.StatusBadRequest, "invalid_two_factor_code")
-	wantError(t, login2fa("x"+c.Challenge, "000000"), http.StatusUnauthorized, "two_factor_challenge_invalid")
+	wantError(t, login2fa("x"+c.Challenge, "000000"), http.StatusUnauthorized, "invalid_two_factor_challenge")
 	code := domain.TOTPCode(testTOTPSecret, domain.TOTPStep(t0))
 	w = login2fa(c.Challenge, code)
 	if w.Code != http.StatusOK {

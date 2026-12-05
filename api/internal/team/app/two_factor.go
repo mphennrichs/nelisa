@@ -23,8 +23,8 @@ type LoginTwoFactorInput struct {
 }
 
 // LoginTwoFactor troca o desafio do Login e o código do app autenticador
-// pela sessão. Os códigos errados contam por pessoa: MaxTwoFactorFailures
-// seguidos bloqueiam por TwoFactorLockout, venham de onde vierem.
+// pela sessão. Os códigos errados contam por pessoa e bloqueiam pelo
+// TwoFactorLockoutAfter, venham de onde vierem.
 type LoginTwoFactor struct {
 	users      UserRepo
 	challenges ChallengeTokens

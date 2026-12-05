@@ -466,7 +466,7 @@ func errMappings() []errMapping {
 		{app.ErrForbidden, http.StatusForbidden, "forbidden", "Você não tem permissão para isso."},
 		{app.ErrPasswordChangeRequired, http.StatusForbidden, "password_change_required", "Sua senha é temporária. Troque-a para continuar."},
 		{app.ErrTwoFactorSetupRequired, http.StatusForbidden, "two_factor_setup_required", "Ative a verificação em duas etapas para continuar."},
-		{app.ErrInvalidTwoFactorChallenge, http.StatusUnauthorized, "two_factor_challenge_invalid", "O prazo para digitar o código acabou. Entre de novo."},
+		{app.ErrInvalidTwoFactorChallenge, http.StatusUnauthorized, "invalid_two_factor_challenge", "O prazo para digitar o código acabou. Entre de novo."},
 		// 400, não 401: na ativação a sessão segue válida.
 		{app.ErrInvalidTwoFactorCode, http.StatusBadRequest, "invalid_two_factor_code", "Código incorreto. Confira o app e tente de novo."},
 		{app.ErrTwoFactorLocked, http.StatusTooManyRequests, "two_factor_locked", "Muitos códigos errados. Os códigos estão bloqueados por um tempo; tente mais tarde."},

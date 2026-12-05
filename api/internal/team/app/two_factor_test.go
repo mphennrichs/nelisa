@@ -248,11 +248,22 @@ func TestTwoFactorLocksAfterTooManyWrongCodes(t *testing.T) {
 		_, err := e.loginTwoFactor().Execute(context.Background(), app.LoginTwoFactorInput{Challenge: challenge, Code: code})
 		return err
 	}
-	for i := 1; i < domain.MaxTwoFactorFailures; i++ {
-		if err := try("000000"); !errors.Is(err, app.ErrInvalidTwoFactorCode) {
-			t.Fatalf("wrong code %d: %v", i, err)
+	wrong := func() {
+		t.Helper()
+		for i := 1; i < domain.MaxTwoFactorFailures; i++ {
+			if err := try("000000"); !errors.Is(err, app.ErrInvalidTwoFactorCode) {
+				t.Fatalf("wrong code %d: %v", i, err)
+			}
 		}
 	}
+	// Um código aceito no meio zera a conta dos errados.
+	wrong()
+	if err := try(e.code(secret)); err != nil {
+		t.Fatal(err)
+	}
+	e.clk.Advance(domain.TOTPPeriod)
+	challenge = e.challenge(t, "ana@nelisa.org", "senha-certa")
+	wrong()
 	if err := try("000000"); !errors.Is(err, app.ErrTwoFactorLocked) {
 		t.Fatalf("the last wrong code locks: %v", err)
 	}

@@ -246,7 +246,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
-                /** @description `two_factor_challenge_invalid`: desafio expirado (5 min) ou falso, ou a conta mudou depois dele; entre de novo */
+                /** @description `invalid_two_factor_challenge`: desafio expirado (5 min) ou falso, ou a conta mudou depois dele; entre de novo */
                 401: {
                     headers: {
                         [name: string]: unknown;
@@ -405,8 +405,8 @@ export interface paths {
          * @description Exige a senha atual. Encerra todas as sessões da pessoa, inclusive a
          *     atual, e devolve uma sessão nova (token de acesso e cookie). Tira a
          *     marca de senha temporária. A nova precisa ser diferente da atual
-         *     (400 `password_unchanged`). Junto com `GET /api/team/me` e a ativação
-         *     do 2FA, é das únicas rotas que a senha temporária alcança.
+         *     (400 `password_unchanged`). Junto com `GET /api/team/me`, é das únicas
+         *     rotas que a senha temporária alcança.
          */
         post: {
             parameters: {
@@ -464,8 +464,9 @@ export interface paths {
          * @description Gera uma chave nova (recomeçar troca a chave) e devolve o que o app
          *     autenticador precisa. A chave só vale depois de
          *     `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
-         *     `/me`, a troca de senha e a ativação. Trocar de celular com o 2FA
-         *     ativo é reset pelo Admin.
+         *     `/me`, a troca de senha e a ativação; com senha temporária, a troca
+         *     vem antes (403 `password_change_required`). Trocar de celular com o
+         *     2FA ativo é reset pelo Admin.
          */
         post: {
             parameters: {
@@ -486,6 +487,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 /** @description `two_factor_already_enabled` */
                 409: {
                     headers: {
@@ -542,6 +544,7 @@ export interface paths {
                     };
                 };
                 401: components["responses"]["Unauthorized"];
+                403: components["responses"]["Forbidden"];
                 /** @description `two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou nesse meio-tempo) */
                 409: {
                     headers: {
@@ -4307,7 +4310,7 @@ export interface components {
             /** Format: email */
             email: string;
             role: components["schemas"]["Role"];
-            /** @description Senha definida pelo Admin (temporária); até a troca, só `/me`, a troca de senha e a ativação do 2FA respondem. */
+            /** @description Senha definida pelo Admin (temporária); até a troca, só `/me` e a troca de senha respondem. */
             must_change_password: boolean;
             /** @description O login pede o código do app autenticador. */
             two_factor_enabled: boolean;
@@ -5050,7 +5053,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `unauthenticated` (sem token ou token inválido) ou `session_expired` (token de antes de troca/reset de senha) */
+        /** @description `unauthenticated` (sem token ou token inválido) ou `session_expired` (token de antes de troca/reset de senha, ativação ou reset do 2FA, ou desativação) */
         Unauthorized: {
             headers: {
                 [name: string]: unknown;
@@ -5059,7 +5062,7 @@ export interface components {
                 "application/json": components["schemas"]["Error"];
             };
         };
-        /** @description `forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária; `two_factor_setup_required`: a role exige 2FA e ele não está ativo. Nos dois últimos, só `/me`, a troca de senha e a ativação do 2FA respondem */
+        /** @description `forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária; `two_factor_setup_required`: a role exige 2FA e ele não está ativo. Com senha temporária, só `/me` e a troca de senha respondem; sem 2FA, também a ativação dele */
         Forbidden: {
             headers: {
                 [name: string]: unknown;

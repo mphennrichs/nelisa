@@ -179,10 +179,11 @@ func TestUsersTwoFactor(t *testing.T) {
 	if err := users.EnableTwoFactor(ctx, stale); !errors.Is(err, domain.ErrTwoFactorSetupChanged) {
 		t.Errorf("enabling a replaced key: %v", err)
 	}
-	// Um reset de senha posterior à leitura não é desfeito pela ativação.
+	// Uma troca de senha posterior à leitura não é desfeita pela ativação.
 	later := t0.Add(time.Minute)
 	reset := u
 	reset.ResetPassword("outro-hash", later)
+	reset.MustChangePassword = false
 	if err := users.UpdatePassword(ctx, reset, u.PasswordHash); err != nil {
 		t.Fatal(err)
 	}
@@ -295,6 +296,10 @@ func TestUsersTwoFactor(t *testing.T) {
 	}
 	// Ativar corta as sessões abertas só com a senha.
 	ed := mkUser(t, users, id3, "c@nelisa.org", domain.RoleAdmin)
+	ed.MustChangePassword = false
+	if err := users.UpdatePassword(ctx, ed, ed.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
 	_ = ed.StartTwoFactorSetup([]byte("chave"))
 	if err := users.StartTwoFactorSetup(ctx, ed); err != nil {
 		t.Fatal(err)
@@ -305,6 +310,25 @@ func TestUsersTwoFactor(t *testing.T) {
 	}
 	if got, _ := users.FindByID(ctx, id3); got.SessionsValidAfter == nil || !got.SessionsValidAfter.Equal(t0.Add(2*time.Hour)) {
 		t.Errorf("enable cuts sessions: %v", got.SessionsValidAfter)
+	}
+	// Um reset de senha entre a leitura e a gravação barra a ativação.
+	temp := mkUser(t, users, "00000000-0000-4000-8000-000000000004", "d@nelisa.org", domain.RoleReviewer)
+	temp.MustChangePassword = false
+	if err := users.UpdatePassword(ctx, temp, temp.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
+	_ = temp.StartTwoFactorSetup([]byte("chave"))
+	if err := users.StartTwoFactorSetup(ctx, temp); err != nil {
+		t.Fatal(err)
+	}
+	reset2 := temp
+	reset2.ResetPassword("temporaria", t0.Add(time.Minute))
+	if err := users.UpdatePassword(ctx, reset2, temp.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
+	temp.EnableTwoFactor(1, t0.Add(2*time.Minute))
+	if err := users.EnableTwoFactor(ctx, temp); !errors.Is(err, domain.ErrTwoFactorSetupChanged) {
+		t.Errorf("enable after a password reset: %v", err)
 	}
 	nobody := domain.User{ID: id2, SessionsValidAfter: &t0}
 	for name, err := range map[string]error{

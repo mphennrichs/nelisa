@@ -141,7 +141,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "401":
-          description: "`two_factor_challenge_invalid`: desafio expirado (5 min) ou falso, ou a conta mudou depois dele; entre de novo"
+          description: "`invalid_two_factor_challenge`: desafio expirado (5 min) ou falso, ou a conta mudou depois dele; entre de novo"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -204,8 +204,8 @@ paths:
         Exige a senha atual. Encerra todas as sessões da pessoa, inclusive a
         atual, e devolve uma sessão nova (token de acesso e cookie). Tira a
         marca de senha temporária. A nova precisa ser diferente da atual
-        (400 `password_unchanged`). Junto com `GET /api/team/me` e a ativação
-        do 2FA, é das únicas rotas que a senha temporária alcança.
+        (400 `password_unchanged`). Junto com `GET /api/team/me`, é das únicas
+        rotas que a senha temporária alcança.
       requestBody:
         required: true
         content:
@@ -233,8 +233,9 @@ paths:
         Gera uma chave nova (recomeçar troca a chave) e devolve o que o app
         autenticador precisa. A chave só vale depois de
         `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
-        `/me`, a troca de senha e a ativação. Trocar de celular com o 2FA
-        ativo é reset pelo Admin.
+        `/me`, a troca de senha e a ativação; com senha temporária, a troca
+        vem antes (403 `password_change_required`). Trocar de celular com o
+        2FA ativo é reset pelo Admin.
       responses:
         "200":
           description: Chave do 2FA. Não vai para cache.
@@ -242,6 +243,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/TwoFactorSetup" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409":
           description: "`two_factor_already_enabled`"
           content:
@@ -268,6 +270,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
         "409":
           description: "`two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou nesse meio-tempo)"
           content:
@@ -2174,12 +2177,12 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Unauthorized:
-      description: "`unauthenticated` (sem token ou token inválido) ou `session_expired` (token de antes de troca/reset de senha)"
+      description: "`unauthenticated` (sem token ou token inválido) ou `session_expired` (token de antes de troca/reset de senha, ativação ou reset do 2FA, ou desativação)"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária; `two_factor_setup_required`: a role exige 2FA e ele não está ativo. Nos dois últimos, só `/me`, a troca de senha e a ativação do 2FA respondem"
+      description: "`forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária; `two_factor_setup_required`: a role exige 2FA e ele não está ativo. Com senha temporária, só `/me` e a troca de senha respondem; sem 2FA, também a ativação dele"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -2317,7 +2320,7 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         must_change_password:
           type: boolean
-          description: Senha definida pelo Admin (temporária); até a troca, só `/me`, a troca de senha e a ativação do 2FA respondem.
+          description: Senha definida pelo Admin (temporária); até a troca, só `/me` e a troca de senha respondem.
         two_factor_enabled:
           type: boolean
           description: O login pede o código do app autenticador.

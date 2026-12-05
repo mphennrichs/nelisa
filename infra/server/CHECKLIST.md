@@ -74,9 +74,9 @@ Em `secrets.foguinhodogoias.com`, projeto `fogolab`, ambiente `prod`, pasta
 | `TOTP_ENCRYPTION_KEY` | sim | `openssl rand -base64 32` | cifra no banco a chave do 2FA de cada pessoa (32 bytes em base64) |
 | `BOOTSTRAP_TOKEN`     | só no primeiro boot | `openssl rand -base64 48` | cria o primeiro Admin; apagar depois (passo 5) |
 
-- `TOTP_ENCRYPTION_KEY` não tem rotação: trocar a chave deixa todo 2FA ativo
-  sem abrir (erro no login com código) até o Admin resetar o 2FA de cada
-  pessoa (`nelisa reset-2fa <e-mail>` para o último Admin).
+- `TOTP_ENCRYPTION_KEY` não tem rotação: trocar a chave faz todo login com
+  código dar erro 500. Rode `nelisa reset-2fa <e-mail>` no servidor para um
+  Admin; ele reativa o próprio 2FA e reseta o dos outros.
 - `POSTGRES_PASSWORD` em **hex** de propósito: ela entra na URL
   `postgres://nelisa:<senha>@postgres:5432/nelisa`, e base64 tem `/`, `+` e
   `=`, que quebram a URL.
