@@ -60,13 +60,18 @@ func TestValidatePassword(t *testing.T) {
 			t.Errorf("%q should be too short", pw)
 		}
 	}
-	for _, pw := range []string{"12345678", "çãõéíóúà", strings.Repeat("a", 72)} {
+	for _, pw := range []string{"x7#kq2vm", "çãõéíóúà", strings.Repeat("a", 72)} {
 		if err := ValidatePassword(pw); err != nil {
 			t.Errorf("%q: %v", pw, err)
 		}
 	}
 	if !errors.Is(ValidatePassword(strings.Repeat("a", 73)), ErrPasswordTooLong) {
 		t.Error("73 bytes should be too long")
+	}
+	for _, pw := range []string{"12345678", "password1", "PASSWORD1", "Iloveyou", "JIANG520", "jiang520", "1Й2Ц3У4К"} {
+		if !errors.Is(ValidatePassword(pw), ErrPasswordBreached) {
+			t.Errorf("%q should be refused as breached", pw)
+		}
 	}
 }
 

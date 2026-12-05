@@ -267,6 +267,11 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   `login/unknown_email`: o que foi digitado nunca é gravado, e a gravação
   existe nos dois caminhos para o tempo de resposta não revelar quem tem
   conta. Sem o evento gravado, o login não sai.
+- Senha vazada (#12): toda senha nova (bootstrap, cadastro, reset e troca)
+  passa por `domain.ValidatePassword`, que recusa com 400 `password_breached`
+  as que estão entre as mais vistas em vazamentos, também ignorando
+  maiúsculas. A lista (NCSC/Have I Been Pwned, via SecLists, licença MIT)
+  fica embutida no binário: a checagem não chama serviço externo.
 - O primeiro Admin nasce por `POST /api/team/auth/bootstrap`, que só funciona
   com `BOOTSTRAP_TOKEN` configurado e sem nenhum usuário cadastrado.
 

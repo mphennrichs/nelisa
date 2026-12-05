@@ -2062,8 +2062,9 @@ components:
     BadRequest:
       description: |
         Entrada inválida: `invalid_json`, `invalid_email`, `invalid_name`,
-        `invalid_role`, `password_too_short` (mínimo 8 caracteres) ou
-        `password_too_long` (máximo 72 bytes).
+        `invalid_role`, `password_too_short` (mínimo 8 caracteres),
+        `password_too_long` (máximo 72 bytes) ou `password_breached` (senha
+        presente em vazamentos conhecidos).
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }

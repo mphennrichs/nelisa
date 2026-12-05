@@ -19,6 +19,7 @@ var (
 	ErrInvalidRole      = errors.New("team: role deve ser editor, reviewer ou admin")
 	ErrPasswordTooShort = errors.New("team: senha com menos de 8 caracteres")
 	ErrPasswordTooLong  = errors.New("team: senha com mais de 72 bytes")
+	ErrPasswordBreached = errors.New("team: senha presente em vazamentos conhecidos")
 	// ErrLastAdmin: a mudança deixaria o Nelisa sem nenhum Admin, e só o
 	// Admin cadastra pessoas.
 	ErrLastAdmin            = errors.New("team: precisa sobrar ao menos um Admin")
@@ -27,8 +28,7 @@ var (
 	ErrCredentialsChanged = errors.New("team: a senha mudou nesse meio-tempo; tente de novo")
 )
 
-// MinPasswordLen é o mínimo da ADR 0001. A checagem contra senhas vazadas
-// é a issue #12.
+// MinPasswordLen é o mínimo da ADR 0001.
 const MinPasswordLen = 8
 
 // maxPasswordBytes: o bcrypt ignora (ou recusa) o que passa de 72 bytes.
@@ -105,14 +105,17 @@ func NewUser(id, name, email, passwordHash string, role Role, mustChange bool, n
 	}, nil
 }
 
-// ValidatePassword confere só o tamanho: 8 caracteres no mínimo, sem regra
-// de classes de caractere.
+// ValidatePassword confere o tamanho (8 caracteres no mínimo, sem regra de
+// classes de caractere) e recusa senha presente em vazamentos conhecidos.
 func ValidatePassword(plain string) error {
 	if utf8.RuneCountInString(plain) < MinPasswordLen {
 		return ErrPasswordTooShort
 	}
 	if len(plain) > maxPasswordBytes {
 		return ErrPasswordTooLong
+	}
+	if breached(plain) {
+		return ErrPasswordBreached
 	}
 	return nil
 }
