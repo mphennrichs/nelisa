@@ -41,19 +41,23 @@ func newServer(t *testing.T, secure bool, secret string) *server {
 	sessions := app.NewSessions(access, w.Tokens(), clk)
 	h := fakes.Hasher{}
 	uc := httpapi.UseCases{
-		Bootstrap:      app.NewBootstrap(w.Users(), h, sessions, w.Tx(), w.Audit(), clk, secret),
-		Login:          app.NewLogin(w.Users(), h, sessions, w.Tx(), w.Audit()),
-		Refresh:        app.NewRefresh(w.Tokens(), w.Users(), sessions, clk),
-		Logout:         app.NewLogout(w.Tokens()),
-		Authenticate:   app.NewAuthenticate(access, w.Users()),
-		GetMe:          app.NewGetMe(w.Users()),
-		ChangePassword: app.NewChangePassword(w.Users(), w.Tokens(), h, sessions, w.Tx(), clk),
-		CreateUser:     app.NewCreateUser(w.Users(), h, w.Tx(), w.Audit(), clk),
-		ResetPassword:  app.NewResetPassword(w.Users(), w.Tokens(), h, w.Tx(), w.Audit(), clk),
-		UpdateRole:     app.NewUpdateRole(w.Users(), w.Tx(), w.Audit()),
-		DeactivateUser: app.NewDeactivateUser(w.Users(), w.Tokens(), w.Tx(), w.Audit(), clk),
-		ReactivateUser: app.NewReactivateUser(w.Users(), w.Tx(), w.Audit()),
-		ListUsers:      app.NewListUsers(w.Users()),
+		Bootstrap:        app.NewBootstrap(w.Users(), h, sessions, w.Tx(), w.Audit(), clk, secret),
+		Login:            app.NewLogin(w.Users(), h, sessions, access, w.Tx(), w.Audit()),
+		LoginTwoFactor:   app.NewLoginTwoFactor(w.Users(), access, fakes.Box{}, sessions, w.Tx(), w.Audit(), clk),
+		Refresh:          app.NewRefresh(w.Tokens(), w.Users(), sessions, clk),
+		Logout:           app.NewLogout(w.Tokens()),
+		Authenticate:     app.NewAuthenticate(access, w.Users()),
+		GetMe:            app.NewGetMe(w.Users()),
+		ChangePassword:   app.NewChangePassword(w.Users(), w.Tokens(), h, sessions, w.Tx(), clk),
+		SetupTwoFactor:   app.NewSetupTwoFactor(w.Users(), fakes.Box{}),
+		ConfirmTwoFactor: app.NewConfirmTwoFactor(w.Users(), w.Tokens(), fakes.Box{}, sessions, w.Tx(), w.Audit(), clk),
+		ResetTwoFactor:   app.NewResetTwoFactor(w.Users(), w.Tokens(), w.Tx(), w.Audit(), clk),
+		CreateUser:       app.NewCreateUser(w.Users(), h, w.Tx(), w.Audit(), clk),
+		ResetPassword:    app.NewResetPassword(w.Users(), w.Tokens(), h, w.Tx(), w.Audit(), clk),
+		UpdateRole:       app.NewUpdateRole(w.Users(), w.Tx(), w.Audit()),
+		DeactivateUser:   app.NewDeactivateUser(w.Users(), w.Tokens(), w.Tx(), w.Audit(), clk),
+		ReactivateUser:   app.NewReactivateUser(w.Users(), w.Tx(), w.Audit()),
+		ListUsers:        app.NewListUsers(w.Users()),
 	}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	handlers := httpapi.New(uc, httpapi.Options{
@@ -77,11 +81,19 @@ func newServer(t *testing.T, secure bool, secret string) *server {
 	return &server{t: t, w: w, access: access, h: r}
 }
 
+// testTOTPSecret é a chave do 2FA de quem seed cadastra como Revisor ou Admin.
+var testTOTPSecret = []byte("12345678901234567890")
+
+// seed cadastra alguém pronto para trabalhar: Revisor e Admin já com 2FA.
 func (s *server) seed(id, email, password string, role domain.Role) {
 	s.t.Helper()
 	u, err := domain.NewUser(id, "Pessoa "+id, email, "hashed:"+password, role, false, t0)
 	if err != nil {
 		s.t.Fatal(err)
+	}
+	if domain.RequiresTwoFactor(role) {
+		u.TwoFactorSecret, _ = fakes.Box{}.Seal(testTOTPSecret, []byte(id))
+		u.EnableTwoFactor(0, t0)
 	}
 	s.w.Put(u)
 }
@@ -443,7 +455,6 @@ func TestTemporaryPasswordIsConfinedToSelf(t *testing.T) {
 		t.Fatalf("troca = %d %s", w.Code, w.Body)
 	}
 	sess := decodeSession(t, w)
-	if w := s.do(req{method: "GET", path: "/api/team/users", bearer: sess.AccessToken}); w.Code != http.StatusOK {
-		t.Errorf("/users depois da troca = %d %s", w.Code, w.Body)
-	}
+	// Trocada a senha, falta o 2FA que a role exige.
+	wantError(t, s.do(req{method: "GET", path: "/api/team/users", bearer: sess.AccessToken}), http.StatusForbidden, "two_factor_setup_required")
 }

@@ -88,7 +88,11 @@ paths:
     post:
       tags: [sessão]
       summary: Entra com e-mail e senha
-      description: Limite de 10 requisições por minuto por IP.
+      description: |
+        Sem 2FA, a senha certa abre a sessão (200). Com 2FA, rende só um
+        desafio (202), a trocar pelo código em `POST /api/team/auth/login/2fa`.
+        Limite de 10 requisições por minuto por IP, compartilhado com o
+        bootstrap e o código do 2FA.
       security: []
       requestBody:
         required: true
@@ -97,6 +101,11 @@ paths:
             schema: { $ref: "#/components/schemas/LoginRequest" }
       responses:
         "200": { $ref: "#/components/responses/Session" }
+        "202":
+          description: Senha certa; falta o código do 2FA. Sem cookie.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TwoFactorChallenge" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401":
           description: "`invalid_credentials`: e-mail ou senha incorretos (não diz qual)"
@@ -109,6 +118,37 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
         "429": { $ref: "#/components/responses/TooManyRequests" }
+  /api/team/auth/login/2fa:
+    post:
+      tags: [sessão]
+      summary: Troca o desafio do login e o código do app autenticador pela sessão
+      description: |
+        O código vale uma vez só. Cinco códigos errados seguidos bloqueiam os
+        códigos da pessoa por 15 minutos, venham de qualquer IP; o limite por
+        IP é o do login.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LoginTwoFactorRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        "400":
+          description: "`invalid_json` ou `invalid_two_factor_code`: código incorreto ou já usado"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401":
+          description: "`two_factor_challenge_invalid`: desafio expirado (5 min) ou falso, ou a conta mudou depois dele; entre de novo"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: "`two_factor_locked` (códigos bloqueados por erros seguidos) ou `too_many_requests` (limite por IP)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/team/auth/refresh:
     post:
       tags: [sessão]
@@ -163,8 +203,8 @@ paths:
         Exige a senha atual. Encerra todas as sessões da pessoa, inclusive a
         atual, e devolve uma sessão nova (token de acesso e cookie). Tira a
         marca de senha temporária. A nova precisa ser diferente da atual
-        (400 `password_unchanged`). Junto com `GET /api/team/me`, é a única
-        rota que a senha temporária alcança.
+        (400 `password_unchanged`). Junto com `GET /api/team/me` e a ativação
+        do 2FA, é das únicas rotas que a senha temporária alcança.
       requestBody:
         required: true
         content:
@@ -181,6 +221,54 @@ paths:
               schema: { $ref: "#/components/schemas/Error" }
         "409":
           description: "`credentials_changed`: a senha mudou nesse meio-tempo"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/team/me/2fa/setup:
+    post:
+      tags: [conta]
+      summary: Começa a ativação do 2FA
+      description: |
+        Gera uma chave nova (recomeçar troca a chave) e devolve o que o app
+        autenticador precisa. A chave só vale depois de
+        `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
+        `/me`, a troca de senha e a ativação. Trocar de celular com o 2FA
+        ativo é reset pelo Admin.
+      responses:
+        "200":
+          description: Chave do 2FA. Não vai para cache.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/TwoFactorSetup" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "`two_factor_already_enabled`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+  /api/team/me/2fa/confirm:
+    post:
+      tags: [conta]
+      summary: Conclui a ativação do 2FA com o primeiro código do app
+      description: |
+        Encerra as sessões abertas só com a senha, inclusive a atual, e
+        devolve uma sessão nova. Registrado na Auditoria
+        (`user.two_factor_enable`).
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/TwoFactorCodeRequest" }
+      responses:
+        "200": { $ref: "#/components/responses/Session" }
+        "400":
+          description: "`invalid_json` ou `invalid_two_factor_code`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "409":
+          description: "`two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou nesse meio-tempo)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -300,6 +388,22 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/UserNotFound" }
+  /api/team/users/{id}/2fa/reset:
+    parameters:
+      - $ref: "#/components/parameters/UserID"
+    post:
+      tags: [equipe]
+      summary: Desliga o 2FA de alguém (só Admin)
+      description: |
+        Para quem perdeu o celular. Todas as sessões da pessoa acabam e, se a
+        role exigir, ela ativa o 2FA de novo no próximo login. Registrado na
+        Auditoria (`user.two_factor_reset`). Se nenhum Admin consegue entrar,
+        o mesmo reset é feito no servidor: `nelisa reset-2fa <e-mail>`.
+      responses:
+        "204": { description: 2FA desligado }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/UserNotFound" }
@@ -2074,7 +2178,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
     Forbidden:
-      description: "`forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária e só `/me` e a troca respondem"
+      description: "`forbidden`: a role não permite a ação; `password_change_required`: a senha é temporária; `two_factor_setup_required`: a role exige 2FA e ele não está ativo. Nos dois últimos, só `/me`, a troca de senha e a ativação do 2FA respondem"
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Error" }
@@ -2204,7 +2308,7 @@ components:
       description: Editor ⊂ Revisor (reviewer) ⊂ Admin.
     User:
       type: object
-      required: [id, name, email, role, must_change_password, active, deactivated_at, created_at]
+      required: [id, name, email, role, must_change_password, two_factor_enabled, two_factor_setup_required, active, deactivated_at, created_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
@@ -2212,7 +2316,13 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         must_change_password:
           type: boolean
-          description: Senha definida pelo Admin (temporária). A troca obrigatória ainda não é aplicada.
+          description: Senha definida pelo Admin (temporária); até a troca, só `/me`, a troca de senha e a ativação do 2FA respondem.
+        two_factor_enabled:
+          type: boolean
+          description: O login pede o código do app autenticador.
+        two_factor_setup_required:
+          type: boolean
+          description: A role (Revisor, Admin) exige 2FA e ele não está ativo.
         active:
           type: boolean
           description: Falso quando o Admin desativou a conta.
@@ -2229,6 +2339,31 @@ components:
         token_type: { type: string, enum: [Bearer] }
         expires_at: { type: string, format: date-time, description: Quando o token de acesso expira }
         user: { $ref: "#/components/schemas/User" }
+    TwoFactorChallenge:
+      type: object
+      required: [challenge, expires_at]
+      properties:
+        challenge: { type: string, description: "Prova que a senha conferiu; não serve como token de acesso" }
+        expires_at: { type: string, format: date-time }
+    LoginTwoFactorRequest:
+      type: object
+      additionalProperties: false
+      required: [challenge, code]
+      properties:
+        challenge: { type: string }
+        code: { type: string, description: Código de 6 dígitos do app autenticador }
+    TwoFactorCodeRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code: { type: string, description: Código de 6 dígitos do app autenticador }
+    TwoFactorSetup:
+      type: object
+      required: [secret, otpauth_uri]
+      properties:
+        secret: { type: string, description: Chave em base32, para digitar no app }
+        otpauth_uri: { type: string, description: "URI otpauth://totp/..., para o QR code" }
     BootstrapRequest:
       type: object
       additionalProperties: false

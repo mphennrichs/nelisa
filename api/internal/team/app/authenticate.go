@@ -11,10 +11,11 @@ import (
 
 type AuthenticateInput struct {
 	AccessToken string
-	// ForPasswordChange: a rota é das que a senha temporária alcança (ver o
-	// próprio cadastro e trocar a senha). Nas outras, quem tem senha
-	// temporária recebe ErrPasswordChangeRequired.
-	ForPasswordChange bool
+	// ForSelf: a rota é das que alcançam quem ainda tem senha temporária ou
+	// 2FA por ativar (o próprio cadastro, a troca de senha e a ativação). Nas
+	// outras, essa pessoa recebe ErrPasswordChangeRequired ou
+	// ErrTwoFactorSetupRequired.
+	ForSelf bool
 }
 
 // Authenticate valida o token de acesso e devolve o Ator. O token só prova
@@ -45,8 +46,13 @@ func (uc *Authenticate) Execute(ctx context.Context, in AuthenticateInput) (auth
 	if !user.SessionValid(claims.IssuedAt) {
 		return auth.Actor{}, ErrSessionExpired
 	}
-	if user.MustChangePassword && !in.ForPasswordChange {
-		return auth.Actor{}, ErrPasswordChangeRequired
+	if !in.ForSelf {
+		switch {
+		case user.MustChangePassword:
+			return auth.Actor{}, ErrPasswordChangeRequired
+		case user.NeedsTwoFactorSetup():
+			return auth.Actor{}, ErrTwoFactorSetupRequired
+		}
 	}
 	return auth.Actor{UserID: user.ID, Role: auth.Role(user.Role)}, nil
 }

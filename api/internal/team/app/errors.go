@@ -15,6 +15,17 @@ var (
 	ErrSessionExpired = errors.New("team: sessão encerrada")
 	// ErrPasswordChangeRequired: a senha é temporária; só /me e a troca respondem.
 	ErrPasswordChangeRequired = errors.New("team: troca de senha obrigatória")
+	// ErrTwoFactorSetupRequired: a role exige 2FA e ele não está ativo; só
+	// /me, a troca de senha e a ativação respondem.
+	ErrTwoFactorSetupRequired = errors.New("team: ativação do 2FA obrigatória")
+	// ErrTwoFactorChallengeInvalid: o desafio expirou, é falso, ou a conta
+	// mudou (senha, 2FA, desativação) depois dele.
+	ErrTwoFactorChallengeInvalid = errors.New("team: desafio do 2FA inválido")
+	ErrInvalidTwoFactorCode      = errors.New("team: código do 2FA incorreto")
+	// ErrTwoFactorLocked: erros seguidos demais; vale para todo IP.
+	ErrTwoFactorLocked = errors.New("team: códigos do 2FA bloqueados")
+	// ErrTwoFactorNotStarted: confirmar sem ter pedido a chave.
+	ErrTwoFactorNotStarted = errors.New("team: ativação do 2FA não começou")
 	// ErrPasswordUnchanged: a senha nova é igual à atual, que o Admin pode conhecer.
 	ErrPasswordUnchanged = errors.New("team: a senha nova é igual à atual")
 	// ErrForbidden: o Ator não tem a role que a ação exige.

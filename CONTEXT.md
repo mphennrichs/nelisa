@@ -267,6 +267,12 @@ mais nada na equipe. Assim o Admin nunca conhece a senha com que alguém
 trabalha, e a Auditoria e os quatro olhos provam autoria.
 _Evitar_: Senha inicial, senha provisória
 
+**2FA**:
+O código do app autenticador que Revisor e Admin digitam depois da senha. Até
+ativá-lo, a pessoa não faz nada na equipe além de cuidar da própria conta.
+Quem perde o celular pede ao Admin um reset do 2FA e ativa de novo.
+_Evitar_: MFA, token, segundo fator
+
 **Selo de revisão**:
 O que o Leitor vê sobre a revisão de uma Proposição, sem nomes: "revisado por 2 pessoas"
 ou, quando o Admin aprovou o próprio trabalho, "revisado por 1 pessoa".
@@ -279,7 +285,7 @@ segue pronta; quando outro Revisor confirma, o Selo passa a "2 pessoas".
 Registro interno, obrigatório e inapagável (nem pelo Admin) de toda aprovação
 (quem, quando, qual Versão, se houve furo), de toda ação sensível do Admin
 (convidar, promover, rebaixar, desativar, remover Fonte oficial, resetar
-senha) e de todo login da equipe, inclusive os que falham — sem guardar o
+senha ou 2FA), da ativação do 2FA e de todo login da equipe, inclusive os que falham — sem guardar o
 que foi digitado.
 _Evitar_: Log (é técnico; Auditoria é do domínio)
 

@@ -256,13 +256,18 @@ type TeamRefreshToken struct {
 }
 
 type TeamUser struct {
-	ID                 string
-	Name               string
-	Email              string
-	PasswordHash       string
-	Role               string
-	MustChangePassword bool
-	SessionsValidAfter *time.Time
-	DeactivatedAt      *time.Time
-	CreatedAt          time.Time
+	ID                   string
+	Name                 string
+	Email                string
+	PasswordHash         string
+	Role                 string
+	MustChangePassword   bool
+	SessionsValidAfter   *time.Time
+	DeactivatedAt        *time.Time
+	CreatedAt            time.Time
+	TwoFactorSecret      []byte
+	TwoFactorEnabledAt   *time.Time
+	TwoFactorLastStep    int64
+	TwoFactorFailures    int32
+	TwoFactorLockedUntil *time.Time
 }

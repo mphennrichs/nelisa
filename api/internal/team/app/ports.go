@@ -32,6 +32,22 @@ type UserRepo interface {
 	// UpdateDeactivation grava DeactivatedAt e SessionsValidAfter de u.
 	// Não existe exclusão de usuário.
 	UpdateDeactivation(ctx context.Context, u domain.User) error
+
+	// StartTwoFactorSetup grava a chave de u: ErrTwoFactorAlreadyEnabled se
+	// o 2FA já estiver ativo.
+	StartTwoFactorSetup(ctx context.Context, u domain.User) error
+	// EnableTwoFactor ativa o 2FA de u só se a chave guardada ainda for a de
+	// u (senão ErrTwoFactorSetupChanged). Ela e ResetTwoFactor nunca
+	// recuam o SessionsValidAfter guardado.
+	EnableTwoFactor(ctx context.Context, u domain.User) error
+	ResetTwoFactor(ctx context.Context, u domain.User) error
+	// AcceptTwoFactorCode grava o passo do código aceito: ErrTwoFactorCodeStale
+	// se ele não for posterior ao último, ou se os códigos estiverem bloqueados.
+	AcceptTwoFactorCode(ctx context.Context, id string, step int64, now time.Time) error
+	// RejectTwoFactorCode conta um código errado e, ao chegar a
+	// MaxTwoFactorFailures, bloqueia por TwoFactorLockout; devolve até
+	// quando, se bloqueou.
+	RejectTwoFactorCode(ctx context.Context, id string, now time.Time) (*time.Time, error)
 }
 
 // RefreshTokenRepo persiste sessões. FindByHash devolve
@@ -56,6 +72,20 @@ type PasswordHasher interface {
 type AccessTokens interface {
 	Issue(userID string, role auth.Role) (string, time.Time, error)
 	Verify(token string) (auth.Claims, error)
+}
+
+// ChallengeTokens assina e confere o desafio do 2FA, que prova só que a
+// senha conferiu (platform/auth.Tokens).
+type ChallengeTokens interface {
+	IssueChallenge(userID string) (string, time.Time, error)
+	VerifyChallenge(token string) (auth.Claims, error)
+}
+
+// SecretBox cifra a chave do 2FA (platform/secretbox); context amarra o
+// texto cifrado à pessoa.
+type SecretBox interface {
+	Seal(plain, context []byte) ([]byte, error)
+	Open(sealed, context []byte) ([]byte, error)
 }
 
 // TxRunner abre uma transação levada no contexto: tudo o que os stores
@@ -93,6 +123,10 @@ const (
 	// Login (#13). A falha não tem ator: quem tentou não provou quem é.
 	ActionUserLogin       = "user.login"
 	ActionUserLoginFailed = "user.login_failed"
+
+	// 2FA (#10). O reset feito no servidor (nelisa reset-2fa) não tem ator.
+	ActionUserTwoFactorEnable = "user.two_factor_enable"
+	ActionUserTwoFactorReset  = "user.two_factor_reset"
 
 	targetUser = "user"
 	// targetLogin é o alvo da falha de login com e-mail sem conta: o e-mail

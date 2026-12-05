@@ -85,6 +85,29 @@ func TestTokensRejectInvalid(t *testing.T) {
 	}
 }
 
+func TestChallengeIsNotAnAccessToken(t *testing.T) {
+	clk := &clock.Fixed{T: t0}
+	tok := NewTokens(strings.Repeat("s", 32), clk)
+	challenge, exp, err := tok.IssueChallenge("u1")
+	if err != nil || !exp.Equal(t0.Add(ChallengeTTL)) {
+		t.Fatalf("issue: %v, exp %v", err, exp)
+	}
+	if c, err := tok.VerifyChallenge(challenge); err != nil || c.UserID != "u1" || c.Role != "" || !c.IssuedAt.Equal(t0) {
+		t.Fatalf("verify challenge = %+v, %v", c, err)
+	}
+	access, _, _ := tok.Issue("u1", RoleAdmin)
+	if _, err := tok.Verify(challenge); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("challenge as access token: %v", err)
+	}
+	if _, err := tok.VerifyChallenge(access); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("access token as challenge: %v", err)
+	}
+	clk.Advance(ChallengeTTL + time.Second)
+	if _, err := tok.VerifyChallenge(challenge); !errors.Is(err, ErrInvalidToken) {
+		t.Errorf("expired challenge: %v", err)
+	}
+}
+
 func TestRequireRole(t *testing.T) {
 	ok := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	h := RequireRole(RoleAdmin)(ok)

@@ -4,6 +4,8 @@
 //	nelisa worker       jobs em segundo plano (River, a partir da fase 1)
 //	nelisa migrate      aplica as migrations e sai
 //	nelisa healthcheck  checa a API local; usado pelo healthcheck do container
+//	nelisa reset-2fa <e-mail>
+//	                    desliga o 2FA de alguém, quando nenhum Admin consegue entrar
 package main
 
 import (
@@ -30,15 +32,17 @@ import (
 	"github.com/mphennrichs/nelisa/api/internal/platform/jobs"
 	"github.com/mphennrichs/nelisa/api/internal/platform/migrate"
 	"github.com/mphennrichs/nelisa/api/internal/platform/observability"
+	"github.com/mphennrichs/nelisa/api/internal/platform/secretbox"
 	propapp "github.com/mphennrichs/nelisa/api/internal/proposition/app"
 	propjobs "github.com/mphennrichs/nelisa/api/internal/proposition/jobs"
 	"github.com/mphennrichs/nelisa/api/internal/proposition/officialtext"
+	teamapp "github.com/mphennrichs/nelisa/api/internal/team/app"
 	"github.com/mphennrichs/nelisa/api/migrations"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "uso: nelisa <api|worker|migrate|healthcheck>")
+		fmt.Fprintln(os.Stderr, "uso: nelisa <api|worker|migrate|healthcheck|reset-2fa>")
 		os.Exit(2)
 	}
 	if os.Args[1] == "healthcheck" {
@@ -59,6 +63,8 @@ func main() {
 		err = runWorker(ctx, logger)
 	case "migrate":
 		err = runMigrate(ctx, logger)
+	case "reset-2fa":
+		err = runResetTwoFactor(ctx, logger, os.Args[2:])
 	default:
 		err = fmt.Errorf("modo desconhecido: %q", os.Args[1])
 	}
@@ -80,8 +86,36 @@ func runMigrate(ctx context.Context, logger *slog.Logger) error {
 	return nil
 }
 
+// runResetTwoFactor é a saída para o único Admin que perdeu o celular: quem
+// tem o servidor desliga o 2FA dele, e a Auditoria registra.
+func runResetTwoFactor(ctx context.Context, logger *slog.Logger, args []string) error {
+	if len(args) != 1 {
+		return errors.New("uso: nelisa reset-2fa <e-mail>")
+	}
+	cfg, err := config.Load(os.Getenv, false)
+	if err != nil {
+		return err
+	}
+	pool, err := db.Open(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+	clk := clock.System{}
+	p := postgresTeamPorts(pool, clk, nil)
+	if err := teamapp.NewResetTwoFactor(p.users, p.tokens, p.tx, p.audit, clk).ExecuteOnServer(ctx, args[0]); err != nil {
+		return err
+	}
+	logger.Info("2fa reset; the person activates it again at the next login")
+	return nil
+}
+
 func runAPI(ctx context.Context, logger *slog.Logger) error {
 	cfg, err := config.Load(os.Getenv, true)
+	if err != nil {
+		return err
+	}
+	box, err := secretbox.New(cfg.TOTPEncryptionKey)
 	if err != nil {
 		return err
 	}
@@ -106,7 +140,7 @@ func runAPI(ctx context.Context, logger *slog.Logger) error {
 	content := newContentModule(newContentUseCases(postgresContentPorts(pool, clk, sched, sources), clk, contributionAntiAbuse(cfg)), contributionOptions(cfg), logger)
 	srv := &http.Server{
 		Addr:              cfg.ListenAddr,
-		Handler:           newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk), clk, logger), content, logger),
+		Handler:           newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk, box), clk, logger), content, logger),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      30 * time.Second,

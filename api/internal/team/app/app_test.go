@@ -52,9 +52,19 @@ func as(id string, role domain.Role) context.Context {
 func (e *env) bootstrap(secret string) *app.Bootstrap {
 	return app.NewBootstrap(e.w.Users(), fakes.Hasher{}, e.sessions, e.w.Tx(), e.w.Audit(), e.clk, secret)
 }
-func (e *env) login() *app.Login {
-	return app.NewLogin(e.w.Users(), fakes.Hasher{}, e.sessions, e.w.Tx(), e.w.Audit())
+func (e *env) loginWithResult() *app.Login {
+	return app.NewLogin(e.w.Users(), fakes.Hasher{}, e.sessions, e.access, e.w.Tx(), e.w.Audit())
 }
+
+// sessionLogin é o Login de quem não tem 2FA: só a sessão interessa.
+type sessionLogin struct{ uc *app.Login }
+
+func (l sessionLogin) Execute(ctx context.Context, in app.LoginInput) (app.Session, error) {
+	r, err := l.uc.Execute(ctx, in)
+	return r.Session, err
+}
+
+func (e *env) login() sessionLogin { return sessionLogin{e.loginWithResult()} }
 func (e *env) refresh() *app.Refresh {
 	return app.NewRefresh(e.w.Tokens(), e.w.Users(), e.sessions, e.clk)
 }
@@ -420,7 +430,7 @@ func TestTemporaryPasswordOnlyReachesPasswordChange(t *testing.T) {
 	if _, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken}); !errors.Is(err, app.ErrPasswordChangeRequired) {
 		t.Fatalf("rota comum com senha temporária = %v; want ErrPasswordChangeRequired", err)
 	}
-	actor, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken, ForPasswordChange: true})
+	actor, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken, ForSelf: true})
 	if err != nil || actor.UserID != created.ID {
 		t.Fatalf("rota de troca = %+v, %v", actor, err)
 	}

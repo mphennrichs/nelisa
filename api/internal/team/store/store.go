@@ -125,6 +125,75 @@ func (s *Users) UpdateDeactivation(ctx context.Context, u domain.User) error {
 	return nil
 }
 
+func (s *Users) StartTwoFactorSetup(ctx context.Context, u domain.User) error {
+	n, err := s.q(ctx).StartTwoFactorSetup(ctx, dbgen.StartTwoFactorSetupParams{ID: u.ID, TwoFactorSecret: u.TwoFactorSecret})
+	if err != nil {
+		return notFoundOr(err, "guardando chave do 2FA")
+	}
+	return s.zeroRowsMean(ctx, n, u.ID, domain.ErrTwoFactorAlreadyEnabled)
+}
+
+func (s *Users) EnableTwoFactor(ctx context.Context, u domain.User) error {
+	n, err := s.q(ctx).EnableTwoFactor(ctx, dbgen.EnableTwoFactorParams{
+		ID: u.ID, TwoFactorSecret: u.TwoFactorSecret, EnabledAt: u.TwoFactorEnabledAt,
+		LastStep: u.TwoFactorLastStep, SessionsValidAfter: *u.SessionsValidAfter,
+	})
+	if err != nil {
+		return notFoundOr(err, "ativando 2FA")
+	}
+	return s.zeroRowsMean(ctx, n, u.ID, domain.ErrTwoFactorSetupChanged)
+}
+
+func (s *Users) ResetTwoFactor(ctx context.Context, u domain.User) error {
+	n, err := s.q(ctx).ResetTwoFactor(ctx, dbgen.ResetTwoFactorParams{ID: u.ID, SessionsValidAfter: *u.SessionsValidAfter})
+	if err != nil {
+		return notFoundOr(err, "resetando 2FA")
+	}
+	if n == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+// zeroRowsMean traduz um UPDATE que não pegou linha: a pessoa não existe ou
+// a condição da escrita (err) não valeu.
+func (s *Users) zeroRowsMean(ctx context.Context, n int64, id string, err error) error {
+	if n > 0 {
+		return nil
+	}
+	if _, findErr := s.FindByID(ctx, id); findErr != nil {
+		return findErr
+	}
+	return err
+}
+
+func (s *Users) AcceptTwoFactorCode(ctx context.Context, id string, step int64, now time.Time) error {
+	n, err := s.q(ctx).AcceptTwoFactorCode(ctx, dbgen.AcceptTwoFactorCodeParams{ID: id, Step: step, Now: now})
+	if err != nil {
+		return notFoundOr(err, "aceitando código do 2FA")
+	}
+	if n == 0 {
+		return domain.ErrTwoFactorCodeStale
+	}
+	return nil
+}
+
+func (s *Users) RejectTwoFactorCode(ctx context.Context, id string, now time.Time) (*time.Time, error) {
+	until, err := s.q(ctx).RejectTwoFactorCode(ctx, dbgen.RejectTwoFactorCodeParams{
+		ID: id, MaxFailures: domain.MaxTwoFactorFailures, LockedUntil: now.Add(domain.TwoFactorLockout),
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrUserNotFound
+	}
+	if err != nil {
+		return nil, notFoundOr(err, "contando código do 2FA errado")
+	}
+	if until == nil || !until.After(now) {
+		return nil, nil
+	}
+	return until, nil
+}
+
 func userOrNotFound(row dbgen.TeamUser, err error) (domain.User, error) {
 	if errors.Is(err, pgx.ErrNoRows) {
 		return domain.User{}, domain.ErrUserNotFound
@@ -144,19 +213,22 @@ func notFoundOr(err error, what string) error {
 }
 
 func toUser(r dbgen.TeamUser) domain.User {
-	u := domain.User{
+	return domain.User{
 		ID: r.ID, Name: r.Name, Email: r.Email, PasswordHash: r.PasswordHash, Role: domain.Role(r.Role),
 		MustChangePassword: r.MustChangePassword, CreatedAt: r.CreatedAt.UTC(),
+		SessionsValidAfter: utc(r.SessionsValidAfter), DeactivatedAt: utc(r.DeactivatedAt),
+		TwoFactorSecret: r.TwoFactorSecret, TwoFactorEnabledAt: utc(r.TwoFactorEnabledAt),
+		TwoFactorLastStep: r.TwoFactorLastStep, TwoFactorFailures: int(r.TwoFactorFailures),
+		TwoFactorLockedUntil: utc(r.TwoFactorLockedUntil),
 	}
-	if r.SessionsValidAfter != nil {
-		t := r.SessionsValidAfter.UTC()
-		u.SessionsValidAfter = &t
+}
+
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
 	}
-	if r.DeactivatedAt != nil {
-		t := r.DeactivatedAt.UTC()
-		u.DeactivatedAt = &t
-	}
-	return u
+	u := t.UTC()
+	return &u
 }
 
 // RefreshTokens implementa app.RefreshTokenRepo.

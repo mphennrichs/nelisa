@@ -37,17 +37,22 @@ const (
 type UseCases struct {
 	Bootstrap      *app.Bootstrap
 	Login          *app.Login
+	LoginTwoFactor *app.LoginTwoFactor
 	Refresh        *app.Refresh
 	Logout         *app.Logout
 	Authenticate   *app.Authenticate
 	GetMe          *app.GetMe
 	ChangePassword *app.ChangePassword
-	CreateUser     *app.CreateUser
-	ResetPassword  *app.ResetPassword
-	UpdateRole     *app.UpdateRole
-	DeactivateUser *app.DeactivateUser
-	ReactivateUser *app.ReactivateUser
-	ListUsers      *app.ListUsers
+	SetupTwoFactor *app.SetupTwoFactor
+	// ConfirmTwoFactor é a ativação; ResetTwoFactor, o reset pelo Admin.
+	ConfirmTwoFactor *app.ConfirmTwoFactor
+	ResetTwoFactor   *app.ResetTwoFactor
+	CreateUser       *app.CreateUser
+	ResetPassword    *app.ResetPassword
+	UpdateRole       *app.UpdateRole
+	DeactivateUser   *app.DeactivateUser
+	ReactivateUser   *app.ReactivateUser
+	ListUsers        *app.ListUsers
 }
 
 // Options são as configurações de implantação da camada HTTP.
@@ -79,6 +84,9 @@ func (h *Handlers) RegisterAuth(r chi.Router) {
 			httprate.WithLimitHandler(tooManyRequests))
 		r.With(loginLimit).Post("/bootstrap", h.bootstrap)
 		r.With(loginLimit).Post("/login", h.login)
+		// Mesmo balde da senha; os códigos errados também contam por pessoa
+		// (domain.MaxTwoFactorFailures).
+		r.With(loginLimit).Post("/login/2fa", h.loginTwoFactor)
 		r.With(httprate.LimitBy(refreshPerMinute, time.Minute, h.opts.LimitKey,
 			httprate.WithLimitHandler(tooManyRequests))).
 			Post("/refresh", h.refresh)
@@ -86,12 +94,14 @@ func (h *Handlers) RegisterAuth(r chi.Router) {
 	})
 }
 
-// RegisterSelf monta as rotas que a senha temporária alcança: o próprio
-// cadastro e a troca de senha. r já deve estar atrás de
-// SelfAuthenticator.
+// RegisterSelf monta as rotas que a senha temporária e o 2FA por ativar
+// alcançam: o próprio cadastro, a troca de senha e a ativação do 2FA. r já
+// deve estar atrás de SelfAuthenticator.
 func (h *Handlers) RegisterSelf(r chi.Router) {
 	r.Get("/me", h.getMe)
 	r.Post("/me/password", h.changePassword)
+	r.Post("/me/2fa/setup", h.setupTwoFactor)
+	r.Post("/me/2fa/confirm", h.confirmTwoFactor)
 }
 
 // RegisterAuthenticated monta as rotas que exigem login. r já deve estar
@@ -104,6 +114,7 @@ func (h *Handlers) RegisterAuthenticated(r chi.Router) {
 		r.Post("/", h.createUser)
 		r.Patch("/{id}", h.updateRole)
 		r.Post("/{id}/password", h.resetPassword)
+		r.Post("/{id}/2fa/reset", h.resetTwoFactor)
 		r.Post("/{id}/deactivate", h.deactivateUser)
 		r.Post("/{id}/reactivate", h.reactivateUser)
 	})
@@ -111,18 +122,18 @@ func (h *Handlers) RegisterAuthenticated(r chi.Router) {
 
 // Authenticator valida `Authorization: Bearer <token de acesso>` e põe o
 // Ator no contexto. Toda rota de /api/team fora de /auth e de RegisterSelf
-// passa por ele; quem tem senha temporária é recusado.
+// passa por ele; quem tem senha temporária ou 2FA por ativar é recusado.
 func Authenticator(uc *app.Authenticate, logger *slog.Logger) func(http.Handler) http.Handler {
 	return authenticator(uc, logger, false)
 }
 
 // SelfAuthenticator é o Authenticator das rotas de RegisterSelf, que a
-// senha temporária alcança.
+// senha temporária e o 2FA por ativar alcançam.
 func SelfAuthenticator(uc *app.Authenticate, logger *slog.Logger) func(http.Handler) http.Handler {
 	return authenticator(uc, logger, true)
 }
 
-func authenticator(uc *app.Authenticate, logger *slog.Logger, forPasswordChange bool) func(http.Handler) http.Handler {
+func authenticator(uc *app.Authenticate, logger *slog.Logger, forSelf bool) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -130,7 +141,7 @@ func authenticator(uc *app.Authenticate, logger *slog.Logger, forPasswordChange 
 				httpx.WriteError(w, http.StatusUnauthorized, "unauthenticated", "Faça login para continuar.")
 				return
 			}
-			actor, err := uc.Execute(r.Context(), app.AuthenticateInput{AccessToken: token, ForPasswordChange: forPasswordChange})
+			actor, err := uc.Execute(r.Context(), app.AuthenticateInput{AccessToken: token, ForSelf: forSelf})
 			if err != nil {
 				writeErr(w, r, logger, err)
 				return
@@ -150,20 +161,24 @@ type sessionDTO struct {
 }
 
 type userDTO struct {
-	ID                 string  `json:"id"`
-	Name               string  `json:"name"`
-	Email              string  `json:"email"`
-	Role               string  `json:"role"`
-	MustChangePassword bool    `json:"must_change_password"`
-	Active             bool    `json:"active"`
-	DeactivatedAt      *string `json:"deactivated_at"`
-	CreatedAt          string  `json:"created_at"`
+	ID                 string `json:"id"`
+	Name               string `json:"name"`
+	Email              string `json:"email"`
+	Role               string `json:"role"`
+	MustChangePassword bool   `json:"must_change_password"`
+	TwoFactorEnabled   bool   `json:"two_factor_enabled"`
+	// TwoFactorSetupRequired: a role exige 2FA e ele não está ativo.
+	TwoFactorSetupRequired bool    `json:"two_factor_setup_required"`
+	Active                 bool    `json:"active"`
+	DeactivatedAt          *string `json:"deactivated_at"`
+	CreatedAt              string  `json:"created_at"`
 }
 
 func toUserDTO(u domain.User) userDTO {
 	d := userDTO{
 		ID: u.ID, Name: u.Name, Email: u.Email, Role: string(u.Role),
 		MustChangePassword: u.MustChangePassword, Active: u.Active(),
+		TwoFactorEnabled: u.TwoFactorEnabled(), TwoFactorSetupRequired: u.NeedsTwoFactorSetup(),
 		CreatedAt: u.CreatedAt.UTC().Format(time.RFC3339),
 	}
 	if u.DeactivatedAt != nil {
@@ -230,7 +245,31 @@ func (h *Handlers) login(w http.ResponseWriter, r *http.Request) {
 	if !httpx.DecodeJSON(w, r, &req) {
 		return
 	}
-	s, err := h.uc.Login.Execute(r.Context(), app.LoginInput(req))
+	res, err := h.uc.Login.Execute(r.Context(), app.LoginInput(req))
+	if err != nil {
+		writeErr(w, r, h.logger, err)
+		return
+	}
+	if res.Challenge != "" {
+		// 202: a senha conferiu, falta o código (POST /auth/login/2fa).
+		w.Header().Set("Cache-Control", "no-store")
+		httpx.WriteJSON(w, http.StatusAccepted, map[string]string{
+			"challenge": res.Challenge, "expires_at": res.ChallengeExpiresAt.UTC().Format(time.RFC3339),
+		})
+		return
+	}
+	h.writeSession(w, http.StatusOK, res.Session)
+}
+
+func (h *Handlers) loginTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Challenge string `json:"challenge"`
+		Code      string `json:"code"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	s, err := h.uc.LoginTwoFactor.Execute(r.Context(), app.LoginTwoFactorInput(req))
 	if err != nil {
 		writeErr(w, r, h.logger, err)
 		return
@@ -292,6 +331,32 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Todas as sessões acabaram, inclusive esta: entrega a nova.
+	h.writeSession(w, http.StatusOK, s)
+}
+
+func (h *Handlers) setupTwoFactor(w http.ResponseWriter, r *http.Request) {
+	setup, err := h.uc.SetupTwoFactor.Execute(r.Context(), app.SetupTwoFactorInput{})
+	if err != nil {
+		writeErr(w, r, h.logger, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	httpx.WriteJSON(w, http.StatusOK, map[string]string{"secret": setup.Secret, "otpauth_uri": setup.URI})
+}
+
+func (h *Handlers) confirmTwoFactor(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	s, err := h.uc.ConfirmTwoFactor.Execute(r.Context(), app.ConfirmTwoFactorInput(req))
+	if err != nil {
+		writeErr(w, r, h.logger, err)
+		return
+	}
+	// As sessões só com senha acabaram, inclusive esta: entrega a nova.
 	h.writeSession(w, http.StatusOK, s)
 }
 
@@ -358,6 +423,14 @@ func (h *Handlers) resetPassword(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+func (h *Handlers) resetTwoFactor(w http.ResponseWriter, r *http.Request) {
+	if err := h.uc.ResetTwoFactor.Execute(r.Context(), app.ResetTwoFactorInput{UserID: chi.URLParam(r, "id")}); err != nil {
+		writeErr(w, r, h.logger, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
 func (h *Handlers) deactivateUser(w http.ResponseWriter, r *http.Request) {
 	u, err := h.uc.DeactivateUser.Execute(r.Context(), app.SetUserActiveInput{UserID: chi.URLParam(r, "id")})
 	if err != nil {
@@ -393,6 +466,14 @@ func errMappings() []errMapping {
 		{app.ErrSessionExpired, http.StatusUnauthorized, "session_expired", "Sua sessão foi encerrada. Faça login de novo."},
 		{app.ErrForbidden, http.StatusForbidden, "forbidden", "Você não tem permissão para isso."},
 		{app.ErrPasswordChangeRequired, http.StatusForbidden, "password_change_required", "Sua senha é temporária. Troque-a para continuar."},
+		{app.ErrTwoFactorSetupRequired, http.StatusForbidden, "two_factor_setup_required", "Ative a verificação em duas etapas para continuar."},
+		{app.ErrTwoFactorChallengeInvalid, http.StatusUnauthorized, "two_factor_challenge_invalid", "O prazo para digitar o código acabou. Entre de novo."},
+		// 400, não 401: na ativação a sessão segue válida.
+		{app.ErrInvalidTwoFactorCode, http.StatusBadRequest, "invalid_two_factor_code", "Código incorreto. Confira o app e tente de novo."},
+		{app.ErrTwoFactorLocked, http.StatusTooManyRequests, "two_factor_locked", "Muitos códigos errados. Espere 15 minutos e tente de novo."},
+		{app.ErrTwoFactorNotStarted, http.StatusConflict, "two_factor_not_started", "Comece a ativação antes de confirmar o código."},
+		{domain.ErrTwoFactorAlreadyEnabled, http.StatusConflict, "two_factor_already_enabled", "A verificação em duas etapas já está ativa."},
+		{domain.ErrTwoFactorSetupChanged, http.StatusConflict, "two_factor_setup_changed", "A ativação recomeçou em outra janela. Use o código da chave mais nova."},
 		{app.ErrPasswordUnchanged, http.StatusBadRequest, "password_unchanged", "A nova senha precisa ser diferente da atual."},
 		{app.ErrInvalidCredentials, http.StatusUnauthorized, "invalid_credentials", "E-mail ou senha incorretos."},
 		{app.ErrAccountDeactivated, http.StatusForbidden, "account_deactivated", "Sua conta está desativada. Fale com um Admin."},
