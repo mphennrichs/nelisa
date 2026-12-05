@@ -254,16 +254,17 @@ func (r users) EnableTwoFactor(_ context.Context, u domain.User) error {
 
 func (r users) ResetTwoFactor(_ context.Context, u domain.User) error {
 	return r.update(u.ID, func(cur *domain.User) error {
-		svA := later(cur.SessionsValidAfter, u.SessionsValidAfter)
-		cur.ResetTwoFactor(time.Time{})
-		cur.SessionsValidAfter = svA
+		cur.TwoFactorSecret, cur.TwoFactorEnabledAt, cur.TwoFactorLastStep = nil, nil, 0
+		cur.TwoFactorFailures, cur.TwoFactorLockedUntil = 0, nil
+		cur.SessionsValidAfter = later(cur.SessionsValidAfter, u.SessionsValidAfter)
 		return nil
 	})
 }
 
-func (r users) AcceptTwoFactorCode(_ context.Context, id string, step int64, now time.Time) error {
-	err := r.update(id, func(cur *domain.User) error {
-		if !cur.TwoFactorEnabled() || step <= cur.TwoFactorLastStep || cur.TwoFactorLocked(now) {
+func (r users) AcceptTwoFactorCode(_ context.Context, u domain.User, step int64, challengeIssuedAt, now time.Time) error {
+	err := r.update(u.ID, func(cur *domain.User) error {
+		if !cur.TwoFactorEnabled() || string(cur.TwoFactorSecret) != string(u.TwoFactorSecret) || !cur.SessionValid(challengeIssuedAt) ||
+			step <= cur.TwoFactorLastStep || cur.TwoFactorLocked(now) {
 			return domain.ErrTwoFactorCodeStale
 		}
 		cur.TwoFactorLastStep, cur.TwoFactorFailures = step, 0
@@ -279,16 +280,15 @@ func (r users) RejectTwoFactorCode(_ context.Context, id string, now time.Time) 
 	var locked *time.Time
 	err := r.update(id, func(cur *domain.User) error {
 		cur.TwoFactorFailures++
-		if cur.TwoFactorFailures >= domain.MaxTwoFactorFailures {
-			until := now.Add(domain.TwoFactorLockout)
-			cur.TwoFactorFailures, cur.TwoFactorLockedUntil, locked = 0, &until, &until
+		if d := domain.TwoFactorLockoutAfter(cur.TwoFactorFailures); d > 0 {
+			until := now.Add(d)
+			cur.TwoFactorLockedUntil, locked = &until, &until
 		}
 		return nil
 	})
 	return locked, err
 }
 
-// update aplica fn ao usuário id guardado, se fn não der erro.
 func (r users) update(id string, fn func(*domain.User) error) error {
 	r.w.mu.Lock()
 	defer r.w.mu.Unlock()

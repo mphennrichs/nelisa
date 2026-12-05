@@ -178,12 +178,21 @@ func TestReviewerAndAdminReachOnlyTheirAccountUntil2FA(t *testing.T) {
 			t.Errorf("%s on their own account: %v", c.role, err)
 		}
 	}
-	// Senha temporária vem primeiro: a ativação é depois da troca.
+	// Senha temporária vem primeiro: quem a conhece (o Admin) não ativa o
+	// 2FA da pessoa.
 	u, _ := domain.NewUser("bia", "Bia", "bia@nelisa.org", "hashed:temporaria", domain.RoleReviewer, true, t0)
+	u.TwoFactorSecret, _ = (fakes.Box{}).Seal([]byte("12345678901234567890"), []byte("bia"))
 	e.w.Put(u)
 	s, _ := e.login().Execute(ctx, app.LoginInput{Email: "bia@nelisa.org", Password: "temporaria"})
 	if _, err := e.authenticate().Execute(ctx, app.AuthenticateInput{AccessToken: s.AccessToken}); !errors.Is(err, app.ErrPasswordChangeRequired) {
 		t.Errorf("temporary password and no 2FA: %v", err)
+	}
+	bia := as("bia", domain.RoleReviewer)
+	if _, err := e.setupTwoFactor().Execute(bia, app.SetupTwoFactorInput{}); !errors.Is(err, app.ErrPasswordChangeRequired) {
+		t.Errorf("setup with a temporary password: %v", err)
+	}
+	if _, err := e.confirmTwoFactor().Execute(bia, app.ConfirmTwoFactorInput{Code: e.code([]byte("12345678901234567890"))}); !errors.Is(err, app.ErrPasswordChangeRequired) {
+		t.Errorf("confirm with a temporary password: %v", err)
 	}
 }
 
@@ -192,21 +201,30 @@ func TestLoginWithTwoFactor(t *testing.T) {
 	secret := e.enrolled(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleReviewer)
 	before := len(e.w.Events())
 	challenge := e.challenge(t, "ana@nelisa.org", "senha-certa")
-	if len(e.w.Events()) != before || len(e.w.TokensOf("u1")) != 1 {
-		t.Fatal("the password alone opens no session and logs no login")
+	ev := e.w.Events()
+	if len(ev) != before+1 || len(e.w.TokensOf("u1")) != 1 {
+		t.Fatal("the password alone opens no session")
 	}
+	if last := ev[len(ev)-1]; last.Action != app.ActionUserLoginChallenge || last.ActorID != "" || last.TargetID != "u1" {
+		t.Errorf("challenge audit = %+v", last)
+	}
+	e.w.AuditErr = fakes.ErrBoom
+	if _, err := e.loginWithResult().Execute(context.Background(), app.LoginInput{Email: "ana@nelisa.org", Password: "senha-certa"}); !errors.Is(err, fakes.ErrBoom) {
+		t.Errorf("challenge without audit: %v", err)
+	}
+	e.w.AuditErr = nil
 	if _, err := e.authenticate().Execute(context.Background(), app.AuthenticateInput{AccessToken: challenge, ForSelf: true}); !errors.Is(err, app.ErrUnauthenticated) {
 		t.Errorf("challenge as access token: %v", err)
 	}
 
-	s, err := e.loginTwoFactor().Execute(context.Background(), app.LoginTwoFactorInput{Challenge: challenge, Code: e.code(secret)})
+	s, err := e.loginTwoFactor().Execute(context.Background(), app.LoginTwoFactorInput{Challenge: challenge, Code: " " + e.code(secret) + "\n"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.authenticate().Execute(context.Background(), app.AuthenticateInput{AccessToken: s.AccessToken}); err != nil {
 		t.Errorf("session after the code: %v", err)
 	}
-	ev := e.w.Events()
+	ev = e.w.Events()
 	if last := ev[len(ev)-1]; last.Action != app.ActionUserLogin || last.ActorID != "u1" || !last.InTx {
 		t.Errorf("audit = %+v", last)
 	}
@@ -283,7 +301,7 @@ func TestTwoFactorChallengeDiesWithTheAccountState(t *testing.T) {
 				change(e)
 			}
 			_, err := e.loginTwoFactor().Execute(context.Background(), app.LoginTwoFactorInput{Challenge: challenge, Code: e.code(secret)})
-			if !errors.Is(err, app.ErrTwoFactorChallengeInvalid) {
+			if !errors.Is(err, app.ErrInvalidTwoFactorChallenge) {
 				t.Errorf("err = %v", err)
 			}
 		})

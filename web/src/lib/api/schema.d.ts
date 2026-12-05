@@ -218,9 +218,10 @@ export interface paths {
         put?: never;
         /**
          * Troca o desafio do login e o código do app autenticador pela sessão
-         * @description O código vale uma vez só. Cinco códigos errados seguidos bloqueiam os
-         *     códigos da pessoa por 15 minutos, venham de qualquer IP; o limite por
-         *     IP é o do login.
+         * @description O código vale uma vez só. Cada cinco códigos errados seguidos bloqueiam
+         *     os códigos da pessoa, venham de qualquer IP: 15 minutos no primeiro
+         *     bloqueio e o dobro a cada um seguido, até 24 h. O limite por IP é o do
+         *     login.
          */
         post: {
             parameters: {

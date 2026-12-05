@@ -19,7 +19,6 @@ const (
 	totpSkew = 1
 )
 
-// TOTPStep é o passo de tempo de now.
 func TOTPStep(now time.Time) int64 { return now.Unix() / int64(TOTPPeriod/time.Second) }
 
 // TOTPCode é o código de secret no passo step (RFC 4226, truncagem dinâmica).

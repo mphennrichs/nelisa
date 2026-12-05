@@ -263,7 +263,8 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   senha e não passa por isso.
 - Login na Auditoria (#13): o login com sucesso grava `user.login` na mesma
   transação da sessão; a falha grava `user.login_failed` sem ator, com o
-  motivo (`invalid_password`, `deactivated`, `unknown_email`). E-mail sem conta vira alvo
+  motivo (`invalid_password`, `deactivated`, `unknown_email`,
+  `invalid_two_factor_code`, `two_factor_locked`). E-mail sem conta vira alvo
   `login/unknown_email`: o que foi digitado nunca é gravado, e a gravação
   existe nos dois caminhos para o tempo de resposta não revelar quem tem
   conta. Sem o evento gravado, o login não sai.
@@ -277,11 +278,14 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   com 403 `two_factor_setup_required` o que não for `/me`, a troca de senha
   e a ativação (`/me/2fa/setup` e `/me/2fa/confirm`); a senha temporária
   vem antes. Com 2FA, `POST /auth/login` responde 202 com um desafio (JWT
-  de 5 min, audiência própria, morto por qualquer corte de sessão) e a
-  sessão sai em `POST /auth/login/2fa`. A chave fica cifrada (AES-256-GCM,
-  `TOTP_ENCRYPTION_KEY`, amarrada ao id da pessoa); cada código vale uma vez
-  e cinco errados seguidos bloqueiam os códigos da pessoa por 15 minutos,
-  em gravações atômicas. Ativar encerra as sessões abertas só com a senha.
+  de 5 min, audiência própria, morto por qualquer corte de sessão; vai para
+  a Auditoria como `user.login_challenge`) e a sessão sai em
+  `POST /auth/login/2fa`. A chave fica cifrada (AES-256-GCM,
+  `TOTP_ENCRYPTION_KEY`, amarrada ao id da pessoa). Cada código vale uma
+  vez; cada cinco errados seguidos bloqueiam os códigos da pessoa, por 15
+  minutos e pelo dobro a cada bloqueio seguido, até 24 h. O aceite confere
+  de novo, na mesma escrita, tudo o que o login leu. Ativar encerra as
+  sessões abertas só com a senha.
   O reset é do Admin (`user.two_factor_reset`, na mesma transação) ou, se
   nenhum Admin entra, do comando `nelisa reset-2fa <e-mail>` no servidor
   (evento sem ator, `via: server`).

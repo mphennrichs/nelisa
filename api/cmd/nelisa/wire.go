@@ -31,7 +31,6 @@ type teamPorts struct {
 	box    teamapp.SecretBox
 }
 
-// postgresTeamPorts recebe a cifra da chave do 2FA (TOTP_ENCRYPTION_KEY).
 func postgresTeamPorts(pool *pgxpool.Pool, clk clock.Clock, box teamapp.SecretBox) teamPorts {
 	return teamPorts{
 		users:  teamstore.NewUsers(pool),

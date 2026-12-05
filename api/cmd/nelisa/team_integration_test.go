@@ -178,7 +178,7 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	for _, e := range admin {
 		adminActions = append(adminActions, e.Action)
 	}
-	if want := []string{teamapp.ActionUserBootstrap, teamapp.ActionUserTwoFactorEnable, teamapp.ActionUserLogin}; strings.Join(adminActions, ",") != strings.Join(want, ",") {
+	if want := []string{teamapp.ActionUserBootstrap, teamapp.ActionUserTwoFactorEnable, teamapp.ActionUserLoginChallenge, teamapp.ActionUserLogin}; strings.Join(adminActions, ",") != strings.Join(want, ",") {
 		t.Errorf("admin audit = %v, want %v", adminActions, want)
 	}
 	assertNoSecretsInAudit(t, pool, base32.StdEncoding.WithPadding(base32.NoPadding).EncodeToString(secret))

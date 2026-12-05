@@ -28,7 +28,8 @@ type LoginResult struct {
 // motivo e sem ator. Nem o e-mail digitado nem o IP são gravados: um e-mail
 // sem conta vira um evento sem alvo identificável, e gravá-lo mesmo assim
 // mantém o tempo de resposta igual ao de uma conta que existe. Com 2FA, a
-// senha certa só rende o desafio; o login vai para a Auditoria no código.
+// senha certa só rende o desafio (user.login_challenge); o login vai para a
+// Auditoria no código.
 type Login struct {
 	users      UserRepo
 	hasher     PasswordHasher
@@ -93,6 +94,11 @@ func (uc *Login) Execute(ctx context.Context, in LoginInput) (LoginResult, error
 		c, exp, err := uc.challenges.IssueChallenge(user.ID)
 		if err != nil {
 			return LoginResult{}, fmt.Errorf("assinando desafio do 2FA: %w", err)
+		}
+		// Quem testa senhas vazadas acerta a senha sem nunca mandar código:
+		// isso também fica na Auditoria.
+		if err := uc.audit.Record(ctx, AuditEvent{Action: ActionUserLoginChallenge, TargetType: targetUser, TargetID: user.ID}); err != nil {
+			return LoginResult{}, fmt.Errorf("auditando desafio do 2FA: %w", err)
 		}
 		return LoginResult{Challenge: c, ChallengeExpiresAt: exp}, nil
 	}

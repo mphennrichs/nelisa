@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/mphennrichs/nelisa/api/internal/platform/auth"
 	"github.com/mphennrichs/nelisa/api/internal/team/domain"
@@ -18,9 +19,9 @@ var (
 	// ErrTwoFactorSetupRequired: a role exige 2FA e ele não está ativo; só
 	// /me, a troca de senha e a ativação respondem.
 	ErrTwoFactorSetupRequired = errors.New("team: ativação do 2FA obrigatória")
-	// ErrTwoFactorChallengeInvalid: o desafio expirou, é falso, ou a conta
+	// ErrInvalidTwoFactorChallenge: o desafio expirou, é falso, ou a conta
 	// mudou (senha, 2FA, desativação) depois dele.
-	ErrTwoFactorChallengeInvalid = errors.New("team: desafio do 2FA inválido")
+	ErrInvalidTwoFactorChallenge = errors.New("team: desafio do 2FA inválido")
 	ErrInvalidTwoFactorCode      = errors.New("team: código do 2FA incorreto")
 	// ErrTwoFactorLocked: erros seguidos demais; vale para todo IP.
 	ErrTwoFactorLocked = errors.New("team: códigos do 2FA bloqueados")
@@ -60,4 +61,19 @@ func requireUserManager(ctx context.Context) (auth.Actor, error) {
 		return a, ErrForbidden
 	}
 	return a, nil
+}
+
+func selfUser(ctx context.Context, users UserRepo) (domain.User, error) {
+	actor, err := currentActor(ctx)
+	if err != nil {
+		return domain.User{}, err
+	}
+	user, err := users.FindByID(ctx, actor.UserID)
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return domain.User{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("buscando usuário: %w", err)
+	}
+	return user, nil
 }

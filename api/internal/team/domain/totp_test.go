@@ -50,6 +50,17 @@ func TestTwoFactorRequiredOnlyForReviewerAndAdmin(t *testing.T) {
 	}
 }
 
+func TestTwoFactorLockoutDoublesUpToADay(t *testing.T) {
+	for failures, want := range map[int]time.Duration{
+		0: 0, 4: 0, 5: TwoFactorLockout, 6: 0, 10: 2 * TwoFactorLockout, 15: 4 * TwoFactorLockout,
+		50: MaxTwoFactorLockout, 5000: MaxTwoFactorLockout,
+	} {
+		if got := TwoFactorLockoutAfter(failures); got != want {
+			t.Errorf("%d failures: %v, want %v", failures, got, want)
+		}
+	}
+}
+
 func TestTwoFactorLifecycle(t *testing.T) {
 	u, _ := NewUser("id", "Ana", "a@b.org", "h", RoleAdmin, false, t0)
 	if err := u.StartTwoFactorSetup([]byte("selada-1")); err != nil {

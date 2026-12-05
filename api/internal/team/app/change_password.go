@@ -2,7 +2,6 @@ package app
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/mphennrichs/nelisa/api/internal/platform/clock"
@@ -31,16 +30,9 @@ func NewChangePassword(users UserRepo, tokens RefreshTokenRepo, hasher PasswordH
 }
 
 func (uc *ChangePassword) Execute(ctx context.Context, in ChangePasswordInput) (Session, error) {
-	actor, err := currentActor(ctx)
+	user, err := selfUser(ctx, uc.users)
 	if err != nil {
 		return Session{}, err
-	}
-	user, err := uc.users.FindByID(ctx, actor.UserID)
-	if errors.Is(err, domain.ErrUserNotFound) {
-		return Session{}, ErrUnauthenticated
-	}
-	if err != nil {
-		return Session{}, fmt.Errorf("buscando usuário: %w", err)
 	}
 	if !uc.hasher.Verify(in.CurrentPassword, user.PasswordHash) {
 		return Session{}, ErrInvalidCredentials

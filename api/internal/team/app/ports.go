@@ -41,12 +41,14 @@ type UserRepo interface {
 	// recuam o SessionsValidAfter guardado.
 	EnableTwoFactor(ctx context.Context, u domain.User) error
 	ResetTwoFactor(ctx context.Context, u domain.User) error
-	// AcceptTwoFactorCode grava o passo do código aceito: ErrTwoFactorCodeStale
-	// se ele não for posterior ao último, ou se os códigos estiverem bloqueados.
-	AcceptTwoFactorCode(ctx context.Context, id string, step int64, now time.Time) error
-	// RejectTwoFactorCode conta um código errado e, ao chegar a
-	// MaxTwoFactorFailures, bloqueia por TwoFactorLockout; devolve até
-	// quando, se bloqueou.
+	// AcceptTwoFactorCode grava o passo do código aceito para u, conferindo
+	// de novo na escrita o que o login leu: ErrTwoFactorCodeStale se o passo
+	// não for posterior ao último, os códigos estiverem bloqueados, a chave
+	// não for mais a de u ou houver corte de sessão depois de
+	// challengeIssuedAt.
+	AcceptTwoFactorCode(ctx context.Context, u domain.User, step int64, challengeIssuedAt, now time.Time) error
+	// RejectTwoFactorCode conta um código errado e bloqueia pelo
+	// TwoFactorLockoutAfter da conta; devolve até quando, se bloqueou.
 	RejectTwoFactorCode(ctx context.Context, id string, now time.Time) (*time.Time, error)
 }
 
@@ -123,6 +125,9 @@ const (
 	// Login (#13). A falha não tem ator: quem tentou não provou quem é.
 	ActionUserLogin       = "user.login"
 	ActionUserLoginFailed = "user.login_failed"
+	// ActionUserLoginChallenge: a senha conferiu e falta o código do 2FA.
+	// Sem ator, como a falha: a pessoa ainda não provou quem é.
+	ActionUserLoginChallenge = "user.login_challenge"
 
 	// 2FA (#10). O reset feito no servidor (nelisa reset-2fa) não tem ator.
 	ActionUserTwoFactorEnable = "user.two_factor_enable"

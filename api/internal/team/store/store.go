@@ -98,13 +98,7 @@ func (s *Users) UpdatePassword(ctx context.Context, u domain.User, prevHash stri
 	if err != nil {
 		return notFoundOr(err, "gravando senha")
 	}
-	if n == 0 {
-		if _, err := s.FindByID(ctx, u.ID); err != nil {
-			return err
-		}
-		return domain.ErrCredentialsChanged
-	}
-	return nil
+	return s.zeroRowsMean(ctx, n, u.ID, domain.ErrCredentialsChanged)
 }
 
 func (s *Users) UpdateRole(ctx context.Context, id string, role domain.Role) (domain.User, error) {
@@ -167,8 +161,10 @@ func (s *Users) zeroRowsMean(ctx context.Context, n int64, id string, err error)
 	return err
 }
 
-func (s *Users) AcceptTwoFactorCode(ctx context.Context, id string, step int64, now time.Time) error {
-	n, err := s.q(ctx).AcceptTwoFactorCode(ctx, dbgen.AcceptTwoFactorCodeParams{ID: id, Step: step, Now: now})
+func (s *Users) AcceptTwoFactorCode(ctx context.Context, u domain.User, step int64, challengeIssuedAt, now time.Time) error {
+	n, err := s.q(ctx).AcceptTwoFactorCode(ctx, dbgen.AcceptTwoFactorCodeParams{
+		ID: u.ID, Step: step, TwoFactorSecret: u.TwoFactorSecret, Now: now, ChallengeIssuedAt: challengeIssuedAt,
+	})
 	if err != nil {
 		return notFoundOr(err, "aceitando código do 2FA")
 	}
@@ -179,19 +175,22 @@ func (s *Users) AcceptTwoFactorCode(ctx context.Context, id string, step int64, 
 }
 
 func (s *Users) RejectTwoFactorCode(ctx context.Context, id string, now time.Time) (*time.Time, error) {
-	until, err := s.q(ctx).RejectTwoFactorCode(ctx, dbgen.RejectTwoFactorCodeParams{
-		ID: id, MaxFailures: domain.MaxTwoFactorFailures, LockedUntil: now.Add(domain.TwoFactorLockout),
-	})
+	failures, err := s.q(ctx).CountTwoFactorFailure(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, domain.ErrUserNotFound
 	}
 	if err != nil {
 		return nil, notFoundOr(err, "contando código do 2FA errado")
 	}
-	if until == nil || !until.After(now) {
+	d := domain.TwoFactorLockoutAfter(int(failures))
+	if d == 0 {
 		return nil, nil
 	}
-	return until, nil
+	until := now.Add(d)
+	if err := s.q(ctx).LockTwoFactor(ctx, dbgen.LockTwoFactorParams{ID: id, TwoFactorLockedUntil: &until}); err != nil {
+		return nil, fmt.Errorf("bloqueando códigos do 2FA: %w", err)
+	}
+	return &until, nil
 }
 
 func userOrNotFound(row dbgen.TeamUser, err error) (domain.User, error) {

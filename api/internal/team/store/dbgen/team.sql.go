@@ -15,21 +15,32 @@ UPDATE team.users
 SET two_factor_last_step = $1, two_factor_failures = 0
 WHERE id = $2
   AND two_factor_enabled_at IS NOT NULL
+  AND two_factor_secret = $3
   AND two_factor_last_step < $1
-  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= $3::timestamptz)
+  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= $4::timestamptz)
+  AND (sessions_valid_after IS NULL OR sessions_valid_after <= $5::timestamptz)
 `
 
 type AcceptTwoFactorCodeParams struct {
-	Step int64
-	ID   string
-	Now  time.Time
+	Step              int64
+	ID                string
+	TwoFactorSecret   []byte
+	Now               time.Time
+	ChallengeIssuedAt time.Time
 }
 
-// Aceita o código só se o passo for posterior ao último aceito e os códigos
-// não estiverem bloqueados, na mesma escrita: dois logins com o mesmo
-// código ao mesmo tempo não passam os dois.
+// Tudo o que o login conferiu na leitura vale de novo na escrita: passo
+// posterior ao último aceito (dois logins com o mesmo código não passam os
+// dois), sem bloqueio, a mesma chave e nenhum corte de sessão (reset,
+// desativação) depois do desafio.
 func (q *Queries) AcceptTwoFactorCode(ctx context.Context, arg AcceptTwoFactorCodeParams) (int64, error) {
-	result, err := q.db.Exec(ctx, acceptTwoFactorCode, arg.Step, arg.ID, arg.Now)
+	result, err := q.db.Exec(ctx, acceptTwoFactorCode,
+		arg.Step,
+		arg.ID,
+		arg.TwoFactorSecret,
+		arg.Now,
+		arg.ChallengeIssuedAt,
+	)
 	if err != nil {
 		return 0, err
 	}
@@ -46,6 +57,20 @@ func (q *Queries) CountAdmins(ctx context.Context) (int64, error) {
 	var count int64
 	err := row.Scan(&count)
 	return count, err
+}
+
+const countTwoFactorFailure = `-- name: CountTwoFactorFailure :one
+UPDATE team.users SET two_factor_failures = two_factor_failures + 1
+WHERE id = $1
+RETURNING two_factor_failures
+`
+
+// Na mesma escrita, para tentativas em paralelo não se perderem.
+func (q *Queries) CountTwoFactorFailure(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, countTwoFactorFailure, id)
+	var two_factor_failures int32
+	err := row.Scan(&two_factor_failures)
+	return two_factor_failures, err
 }
 
 const countUsers = `-- name: CountUsers :one
@@ -283,6 +308,22 @@ func (q *Queries) ListUsers(ctx context.Context) ([]TeamUser, error) {
 	return items, nil
 }
 
+const lockTwoFactor = `-- name: LockTwoFactor :exec
+UPDATE team.users
+SET two_factor_locked_until = $2
+WHERE id = $1
+`
+
+type LockTwoFactorParams struct {
+	ID                   string
+	TwoFactorLockedUntil *time.Time
+}
+
+func (q *Queries) LockTwoFactor(ctx context.Context, arg LockTwoFactorParams) error {
+	_, err := q.db.Exec(ctx, lockTwoFactor, arg.ID, arg.TwoFactorLockedUntil)
+	return err
+}
+
 const lockUsers = `-- name: LockUsers :exec
 
 SELECT pg_advisory_xact_lock(7364526100001)
@@ -305,30 +346,6 @@ func (q *Queries) RefreshTokenExists(ctx context.Context, id string) (bool, erro
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
-}
-
-const rejectTwoFactorCode = `-- name: RejectTwoFactorCode :one
-UPDATE team.users
-SET two_factor_failures = CASE WHEN two_factor_failures + 1 >= $1::integer THEN 0 ELSE two_factor_failures + 1 END,
-    two_factor_locked_until = CASE WHEN two_factor_failures + 1 >= $1::integer THEN $2::timestamptz ELSE two_factor_locked_until END
-WHERE id = $3
-RETURNING two_factor_locked_until
-`
-
-type RejectTwoFactorCodeParams struct {
-	MaxFailures int32
-	LockedUntil time.Time
-	ID          string
-}
-
-// Conta um código errado; no limite, zera a conta e bloqueia até
-// locked_until. Na mesma escrita, para tentativas em paralelo não se
-// perderem.
-func (q *Queries) RejectTwoFactorCode(ctx context.Context, arg RejectTwoFactorCodeParams) (*time.Time, error) {
-	row := q.db.QueryRow(ctx, rejectTwoFactorCode, arg.MaxFailures, arg.LockedUntil, arg.ID)
-	var two_factor_locked_until *time.Time
-	err := row.Scan(&two_factor_locked_until)
-	return two_factor_locked_until, err
 }
 
 const resetTwoFactor = `-- name: ResetTwoFactor :execrows

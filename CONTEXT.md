@@ -285,8 +285,8 @@ segue pronta; quando outro Revisor confirma, o Selo passa a "2 pessoas".
 Registro interno, obrigatório e inapagável (nem pelo Admin) de toda aprovação
 (quem, quando, qual Versão, se houve furo), de toda ação sensível do Admin
 (convidar, promover, rebaixar, desativar, remover Fonte oficial, resetar
-senha ou 2FA), da ativação do 2FA e de todo login da equipe, inclusive os que falham — sem guardar o
-que foi digitado.
+senha ou 2FA), da ativação do 2FA e de todo login da equipe, inclusive os
+que falham — sem guardar o que foi digitado.
 _Evitar_: Log (é técnico; Auditoria é do domínio)
 
 ### Contribuições

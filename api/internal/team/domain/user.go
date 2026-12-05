@@ -36,12 +36,29 @@ var (
 	ErrTwoFactorCodeStale = errors.New("team: código do 2FA já usado")
 )
 
-// Limite de códigos de 2FA errados seguidos, contado por pessoa e não por
-// IP: com a senha vazada, o código é a última barreira.
+// Códigos de 2FA errados contam por pessoa, não por IP: com a senha vazada,
+// o código é a última barreira. Cada MaxTwoFactorFailures erros seguidos
+// bloqueiam os códigos, por TwoFactorLockout no primeiro bloqueio e pelo
+// dobro a cada um seguido, até MaxTwoFactorLockout. Só um código aceito
+// zera a conta.
 const (
 	MaxTwoFactorFailures = 5
 	TwoFactorLockout     = 15 * time.Minute
+	MaxTwoFactorLockout  = 24 * time.Hour
 )
+
+// TwoFactorLockoutAfter é o bloqueio que failures erros seguidos impõem;
+// zero se failures não fecha uma rodada de MaxTwoFactorFailures.
+func TwoFactorLockoutAfter(failures int) time.Duration {
+	if failures <= 0 || failures%MaxTwoFactorFailures != 0 {
+		return 0
+	}
+	d := TwoFactorLockout
+	for i := failures / MaxTwoFactorFailures; i > 1 && d < MaxTwoFactorLockout; i-- {
+		d *= 2
+	}
+	return min(d, MaxTwoFactorLockout)
+}
 
 // MinPasswordLen é o mínimo da ADR 0001.
 const MinPasswordLen = 8

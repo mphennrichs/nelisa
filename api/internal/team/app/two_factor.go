@@ -42,18 +42,18 @@ func NewLoginTwoFactor(users UserRepo, challenges ChallengeTokens, box SecretBox
 func (uc *LoginTwoFactor) Execute(ctx context.Context, in LoginTwoFactorInput) (Session, error) {
 	claims, err := uc.challenges.VerifyChallenge(in.Challenge)
 	if err != nil {
-		return Session{}, ErrTwoFactorChallengeInvalid
+		return Session{}, ErrInvalidTwoFactorChallenge
 	}
 	user, err := uc.users.FindByID(ctx, claims.UserID)
 	if errors.Is(err, domain.ErrUserNotFound) {
-		return Session{}, ErrTwoFactorChallengeInvalid
+		return Session{}, ErrInvalidTwoFactorChallenge
 	}
 	if err != nil {
 		return Session{}, fmt.Errorf("buscando usuário: %w", err)
 	}
 	// SessionValid cobre senha trocada, reset e desativação depois da senha.
 	if !user.SessionValid(claims.IssuedAt) || !user.TwoFactorEnabled() {
-		return Session{}, ErrTwoFactorChallengeInvalid
+		return Session{}, ErrInvalidTwoFactorChallenge
 	}
 	now := uc.clock.Now()
 	if user.TwoFactorLocked(now) {
@@ -66,7 +66,7 @@ func (uc *LoginTwoFactor) Execute(ctx context.Context, in LoginTwoFactorInput) (
 	if step, ok := domain.MatchTOTP(secret, strings.TrimSpace(in.Code), now); ok {
 		var s Session
 		err := uc.tx.WithinTx(ctx, func(ctx context.Context) error {
-			if err := uc.users.AcceptTwoFactorCode(ctx, user.ID, step, now); err != nil {
+			if err := uc.users.AcceptTwoFactorCode(ctx, user, step, claims.IssuedAt, now); err != nil {
 				return err
 			}
 			var err error
@@ -125,6 +125,11 @@ func (uc *SetupTwoFactor) Execute(ctx context.Context, _ SetupTwoFactorInput) (T
 	if err != nil {
 		return TwoFactorSetup{}, err
 	}
+	// Quem sabe a senha temporária (o Admin) não ativa o 2FA da pessoa com o
+	// próprio celular.
+	if user.MustChangePassword {
+		return TwoFactorSetup{}, ErrPasswordChangeRequired
+	}
 	secret := make([]byte, domain.TOTPSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
 		return TwoFactorSetup{}, fmt.Errorf("gerando chave do 2FA: %w", err)
@@ -172,6 +177,9 @@ func (uc *ConfirmTwoFactor) Execute(ctx context.Context, in ConfirmTwoFactorInpu
 	user, err := selfUser(ctx, uc.users)
 	if err != nil {
 		return Session{}, err
+	}
+	if user.MustChangePassword {
+		return Session{}, ErrPasswordChangeRequired
 	}
 	if user.TwoFactorEnabled() {
 		return Session{}, domain.ErrTwoFactorAlreadyEnabled
@@ -265,20 +273,4 @@ func (uc *ResetTwoFactor) reset(ctx context.Context, user domain.User, actorID s
 			ActorID: actorID, Action: ActionUserTwoFactorReset, TargetType: targetUser, TargetID: user.ID, Metadata: metadata,
 		})
 	})
-}
-
-// selfUser é o cadastro do próprio Ator.
-func selfUser(ctx context.Context, users UserRepo) (domain.User, error) {
-	actor, err := currentActor(ctx)
-	if err != nil {
-		return domain.User{}, err
-	}
-	user, err := users.FindByID(ctx, actor.UserID)
-	if errors.Is(err, domain.ErrUserNotFound) {
-		return domain.User{}, ErrUnauthenticated
-	}
-	if err != nil {
-		return domain.User{}, fmt.Errorf("buscando usuário: %w", err)
-	}
-	return user, nil
 }

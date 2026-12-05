@@ -79,25 +79,29 @@ SET two_factor_secret = NULL,
 WHERE id = sqlc.arg(id);
 
 -- name: AcceptTwoFactorCode :execrows
--- Aceita o código só se o passo for posterior ao último aceito e os códigos
--- não estiverem bloqueados, na mesma escrita: dois logins com o mesmo
--- código ao mesmo tempo não passam os dois.
+-- Tudo o que o login conferiu na leitura vale de novo na escrita: passo
+-- posterior ao último aceito (dois logins com o mesmo código não passam os
+-- dois), sem bloqueio, a mesma chave e nenhum corte de sessão (reset,
+-- desativação) depois do desafio.
 UPDATE team.users
 SET two_factor_last_step = sqlc.arg(step), two_factor_failures = 0
 WHERE id = sqlc.arg(id)
   AND two_factor_enabled_at IS NOT NULL
+  AND two_factor_secret = sqlc.arg(two_factor_secret)
   AND two_factor_last_step < sqlc.arg(step)
-  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= sqlc.arg(now)::timestamptz);
+  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= sqlc.arg(now)::timestamptz)
+  AND (sessions_valid_after IS NULL OR sessions_valid_after <= sqlc.arg(challenge_issued_at)::timestamptz);
 
--- name: RejectTwoFactorCode :one
--- Conta um código errado; no limite, zera a conta e bloqueia até
--- locked_until. Na mesma escrita, para tentativas em paralelo não se
--- perderem.
+-- name: CountTwoFactorFailure :one
+-- Na mesma escrita, para tentativas em paralelo não se perderem.
+UPDATE team.users SET two_factor_failures = two_factor_failures + 1
+WHERE id = $1
+RETURNING two_factor_failures;
+
+-- name: LockTwoFactor :exec
 UPDATE team.users
-SET two_factor_failures = CASE WHEN two_factor_failures + 1 >= sqlc.arg(max_failures)::integer THEN 0 ELSE two_factor_failures + 1 END,
-    two_factor_locked_until = CASE WHEN two_factor_failures + 1 >= sqlc.arg(max_failures)::integer THEN sqlc.arg(locked_until)::timestamptz ELSE two_factor_locked_until END
-WHERE id = sqlc.arg(id)
-RETURNING two_factor_locked_until;
+SET two_factor_locked_until = $2
+WHERE id = $1;
 
 -- name: CreateRefreshToken :exec
 INSERT INTO team.refresh_tokens (id, user_id, token_hash, created_at, expires_at, revoked_at)

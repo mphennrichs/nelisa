@@ -35,16 +35,15 @@ const (
 
 // UseCases reúne os casos de uso que o HTTP dirige.
 type UseCases struct {
-	Bootstrap      *app.Bootstrap
-	Login          *app.Login
-	LoginTwoFactor *app.LoginTwoFactor
-	Refresh        *app.Refresh
-	Logout         *app.Logout
-	Authenticate   *app.Authenticate
-	GetMe          *app.GetMe
-	ChangePassword *app.ChangePassword
-	SetupTwoFactor *app.SetupTwoFactor
-	// ConfirmTwoFactor é a ativação; ResetTwoFactor, o reset pelo Admin.
+	Bootstrap        *app.Bootstrap
+	Login            *app.Login
+	LoginTwoFactor   *app.LoginTwoFactor
+	Refresh          *app.Refresh
+	Logout           *app.Logout
+	Authenticate     *app.Authenticate
+	GetMe            *app.GetMe
+	ChangePassword   *app.ChangePassword
+	SetupTwoFactor   *app.SetupTwoFactor
 	ConfirmTwoFactor *app.ConfirmTwoFactor
 	ResetTwoFactor   *app.ResetTwoFactor
 	CreateUser       *app.CreateUser
@@ -467,10 +466,10 @@ func errMappings() []errMapping {
 		{app.ErrForbidden, http.StatusForbidden, "forbidden", "Você não tem permissão para isso."},
 		{app.ErrPasswordChangeRequired, http.StatusForbidden, "password_change_required", "Sua senha é temporária. Troque-a para continuar."},
 		{app.ErrTwoFactorSetupRequired, http.StatusForbidden, "two_factor_setup_required", "Ative a verificação em duas etapas para continuar."},
-		{app.ErrTwoFactorChallengeInvalid, http.StatusUnauthorized, "two_factor_challenge_invalid", "O prazo para digitar o código acabou. Entre de novo."},
+		{app.ErrInvalidTwoFactorChallenge, http.StatusUnauthorized, "two_factor_challenge_invalid", "O prazo para digitar o código acabou. Entre de novo."},
 		// 400, não 401: na ativação a sessão segue válida.
 		{app.ErrInvalidTwoFactorCode, http.StatusBadRequest, "invalid_two_factor_code", "Código incorreto. Confira o app e tente de novo."},
-		{app.ErrTwoFactorLocked, http.StatusTooManyRequests, "two_factor_locked", "Muitos códigos errados. Espere 15 minutos e tente de novo."},
+		{app.ErrTwoFactorLocked, http.StatusTooManyRequests, "two_factor_locked", "Muitos códigos errados. Os códigos estão bloqueados por um tempo; tente mais tarde."},
 		{app.ErrTwoFactorNotStarted, http.StatusConflict, "two_factor_not_started", "Comece a ativação antes de confirmar o código."},
 		{domain.ErrTwoFactorAlreadyEnabled, http.StatusConflict, "two_factor_already_enabled", "A verificação em duas etapas já está ativa."},
 		{domain.ErrTwoFactorSetupChanged, http.StatusConflict, "two_factor_setup_changed", "A ativação recomeçou em outra janela. Use o código da chave mais nova."},
