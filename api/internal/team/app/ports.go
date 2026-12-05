@@ -37,8 +37,8 @@ type UserRepo interface {
 	// o 2FA já estiver ativo.
 	StartTwoFactorSetup(ctx context.Context, u domain.User) error
 	// EnableTwoFactor ativa o 2FA de u só se a chave guardada ainda for a de
-	// u (senão ErrTwoFactorSetupChanged). Ela e ResetTwoFactor nunca
-	// recuam o SessionsValidAfter guardado.
+	// u e não houver senha temporária (senão ErrTwoFactorSetupChanged). Ela
+	// e ResetTwoFactor nunca recuam o SessionsValidAfter guardado.
 	EnableTwoFactor(ctx context.Context, u domain.User) error
 	ResetTwoFactor(ctx context.Context, u domain.User) error
 	// AcceptTwoFactorCode grava o passo do código aceito para u, conferindo

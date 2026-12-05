@@ -49,7 +49,7 @@ func newServer(t *testing.T, secure bool, secret string) *server {
 		Authenticate:     app.NewAuthenticate(access, w.Users()),
 		GetMe:            app.NewGetMe(w.Users()),
 		ChangePassword:   app.NewChangePassword(w.Users(), w.Tokens(), h, sessions, w.Tx(), clk),
-		SetupTwoFactor:   app.NewSetupTwoFactor(w.Users(), fakes.Box{}),
+		SetupTwoFactor:   app.NewSetupTwoFactor(w.Users(), fakes.Hasher{}, fakes.Box{}),
 		ConfirmTwoFactor: app.NewConfirmTwoFactor(w.Users(), w.Tokens(), fakes.Box{}, sessions, w.Tx(), w.Audit(), clk),
 		ResetTwoFactor:   app.NewResetTwoFactor(w.Users(), w.Tokens(), w.Tx(), w.Audit(), clk),
 		CreateUser:       app.NewCreateUser(w.Users(), h, w.Tx(), w.Audit(), clk),

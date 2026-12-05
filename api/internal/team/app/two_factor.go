@@ -106,21 +106,25 @@ type TwoFactorSetup struct {
 	URI    string
 }
 
-type SetupTwoFactorInput struct{}
+type SetupTwoFactorInput struct {
+	Password string
+}
 
 // SetupTwoFactor começa a ativação do 2FA da própria pessoa: gera e guarda
 // a chave, que só passa a valer com ConfirmTwoFactor. Trocar de celular com
-// o 2FA ativo é reset pelo Admin.
+// o 2FA ativo é reset pelo Admin. Pede a senha atual: um token de acesso
+// roubado não amarra a conta ao celular de quem o roubou.
 type SetupTwoFactor struct {
-	users UserRepo
-	box   SecretBox
+	users  UserRepo
+	hasher PasswordHasher
+	box    SecretBox
 }
 
-func NewSetupTwoFactor(users UserRepo, box SecretBox) *SetupTwoFactor {
-	return &SetupTwoFactor{users: users, box: box}
+func NewSetupTwoFactor(users UserRepo, hasher PasswordHasher, box SecretBox) *SetupTwoFactor {
+	return &SetupTwoFactor{users: users, hasher: hasher, box: box}
 }
 
-func (uc *SetupTwoFactor) Execute(ctx context.Context, _ SetupTwoFactorInput) (TwoFactorSetup, error) {
+func (uc *SetupTwoFactor) Execute(ctx context.Context, in SetupTwoFactorInput) (TwoFactorSetup, error) {
 	user, err := selfUser(ctx, uc.users)
 	if err != nil {
 		return TwoFactorSetup{}, err
@@ -129,6 +133,9 @@ func (uc *SetupTwoFactor) Execute(ctx context.Context, _ SetupTwoFactorInput) (T
 	// próprio celular.
 	if user.MustChangePassword {
 		return TwoFactorSetup{}, ErrPasswordChangeRequired
+	}
+	if !uc.hasher.Verify(in.Password, user.PasswordHash) {
+		return TwoFactorSetup{}, ErrInvalidCredentials
 	}
 	secret := make([]byte, domain.TOTPSecretBytes)
 	if _, err := rand.Read(secret); err != nil {
@@ -241,6 +248,11 @@ func (uc *ResetTwoFactor) Execute(ctx context.Context, in ResetTwoFactorInput) e
 	actor, err := requireUserManager(ctx)
 	if err != nil {
 		return err
+	}
+	// Quem perdeu o celular não tem sessão; o auto-reset só serviria a um
+	// token roubado.
+	if actor.UserID == in.UserID {
+		return domain.ErrCannotResetOwnTwoFactor
 	}
 	user, err := uc.users.FindByID(ctx, in.UserID)
 	if err != nil {

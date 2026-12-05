@@ -64,7 +64,7 @@ func TestTeamEndToEndWithAudit(t *testing.T) {
 	if w := do("GET", "/api/team/users", "", adminTok, nil); w.Code != http.StatusForbidden || code(w) != "two_factor_setup_required" {
 		t.Fatalf("admin before 2FA: %d %s", w.Code, w.Body)
 	}
-	secret, adminTok := enrollTwoFactor(t, h, adminTok)
+	secret, adminTok := enrollTwoFactor(t, h, adminTok, "senha-forte")
 
 	// Com 2FA, a senha só rende o desafio; o código do passo seguinte
 	// (o da ativação já foi gasto) abre a sessão.
@@ -199,7 +199,7 @@ func assertNoSecretsInAudit(t *testing.T, pool *pgxpool.Pool, more ...string) {
 
 // enrollTwoFactor ativa o 2FA de quem tem token e devolve a chave e o
 // token da sessão nova (a ativação encerra as outras).
-func enrollTwoFactor(t *testing.T, h http.Handler, token string) (secret []byte, newToken string) {
+func enrollTwoFactor(t *testing.T, h http.Handler, token, password string) (secret []byte, newToken string) {
 	t.Helper()
 	call := func(path, body string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest("POST", path, strings.NewReader(body))
@@ -212,7 +212,7 @@ func enrollTwoFactor(t *testing.T, h http.Handler, token string) (secret []byte,
 	var setup struct {
 		Secret string `json:"secret"`
 	}
-	w := call("/api/team/me/2fa/setup", "")
+	w := call("/api/team/me/2fa/setup", `{"password":"`+password+`"}`)
 	if w.Code != http.StatusOK || json.Unmarshal(w.Body.Bytes(), &setup) != nil {
 		t.Fatalf("2fa setup: %d %s", w.Code, w.Body)
 	}

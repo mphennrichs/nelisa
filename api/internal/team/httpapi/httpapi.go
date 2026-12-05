@@ -84,7 +84,7 @@ func (h *Handlers) RegisterAuth(r chi.Router) {
 		r.With(loginLimit).Post("/bootstrap", h.bootstrap)
 		r.With(loginLimit).Post("/login", h.login)
 		// Mesmo balde da senha; os códigos errados também contam por pessoa
-		// (domain.MaxTwoFactorFailures).
+		// (domain.TwoFactorLockoutAfter).
 		r.With(loginLimit).Post("/login/2fa", h.loginTwoFactor)
 		r.With(httprate.LimitBy(refreshPerMinute, time.Minute, h.opts.LimitKey,
 			httprate.WithLimitHandler(tooManyRequests))).
@@ -94,8 +94,8 @@ func (h *Handlers) RegisterAuth(r chi.Router) {
 }
 
 // RegisterSelf monta as rotas que a senha temporária e o 2FA por ativar
-// alcançam: o próprio cadastro, a troca de senha e a ativação do 2FA. r já
-// deve estar atrás de SelfAuthenticator.
+// alcançam: o próprio cadastro, a troca de senha e a ativação do 2FA (que
+// recusa senha temporária). r já deve estar atrás de SelfAuthenticator.
 func (h *Handlers) RegisterSelf(r chi.Router) {
 	r.Get("/me", h.getMe)
 	r.Post("/me/password", h.changePassword)
@@ -334,7 +334,17 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handlers) setupTwoFactor(w http.ResponseWriter, r *http.Request) {
-	setup, err := h.uc.SetupTwoFactor.Execute(r.Context(), app.SetupTwoFactorInput{})
+	var req struct {
+		Password string `json:"password"`
+	}
+	if !httpx.DecodeJSON(w, r, &req) {
+		return
+	}
+	setup, err := h.uc.SetupTwoFactor.Execute(r.Context(), app.SetupTwoFactorInput(req))
+	if errors.Is(err, app.ErrInvalidCredentials) {
+		httpx.WriteError(w, http.StatusForbidden, "wrong_password", "A senha atual não confere.")
+		return
+	}
 	if err != nil {
 		writeErr(w, r, h.logger, err)
 		return
@@ -472,7 +482,7 @@ func errMappings() []errMapping {
 		{app.ErrTwoFactorLocked, http.StatusTooManyRequests, "two_factor_locked", "Muitos códigos errados. Os códigos estão bloqueados por um tempo; tente mais tarde."},
 		{app.ErrTwoFactorNotStarted, http.StatusConflict, "two_factor_not_started", "Comece a ativação antes de confirmar o código."},
 		{domain.ErrTwoFactorAlreadyEnabled, http.StatusConflict, "two_factor_already_enabled", "A verificação em duas etapas já está ativa."},
-		{domain.ErrTwoFactorSetupChanged, http.StatusConflict, "two_factor_setup_changed", "A ativação recomeçou em outra janela. Use o código da chave mais nova."},
+		{domain.ErrTwoFactorSetupChanged, http.StatusConflict, "two_factor_setup_changed", "A ativação mudou nesse meio-tempo (chave nova ou senha resetada). Comece de novo."},
 		{app.ErrPasswordUnchanged, http.StatusBadRequest, "password_unchanged", "A nova senha precisa ser diferente da atual."},
 		{app.ErrInvalidCredentials, http.StatusUnauthorized, "invalid_credentials", "E-mail ou senha incorretos."},
 		{app.ErrAccountDeactivated, http.StatusForbidden, "account_deactivated", "Sua conta está desativada. Fale com um Admin."},
@@ -489,6 +499,7 @@ func errMappings() []errMapping {
 		{domain.ErrPasswordBreached, http.StatusBadRequest, "password_breached", "Essa senha aparece em vazamentos conhecidos. Escolha outra."},
 		{domain.ErrLastAdmin, http.StatusConflict, "last_admin", "Precisa sobrar ao menos um Admin."},
 		{domain.ErrCannotDeactivateSelf, http.StatusConflict, "cannot_deactivate_self", "Você não pode desativar a própria conta."},
+		{domain.ErrCannotResetOwnTwoFactor, http.StatusConflict, "cannot_reset_own_two_factor", "Seu 2FA só pode ser resetado por outro Admin."},
 		{domain.ErrCredentialsChanged, http.StatusConflict, "credentials_changed", "A senha mudou nesse meio-tempo. Tente de novo."},
 	}
 }

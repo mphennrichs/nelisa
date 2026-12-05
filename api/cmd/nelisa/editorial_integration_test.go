@@ -72,7 +72,7 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &s) != nil {
 		t.Fatalf("bootstrap: %d %s", w.Code, w.Body)
 	}
-	_, a.tokens["ana"] = enrollTwoFactor(t, a.h, s.AccessToken)
+	_, a.tokens["ana"] = enrollTwoFactor(t, a.h, s.AccessToken, "senha-forte")
 	a.ids["ana"] = s.User.ID
 	for _, u := range []struct{ name, role string }{{"edu", "editor"}, {"rita", "reviewer"}, {"rui", "reviewer"}} {
 		body := fmt.Sprintf(`{"name":%q,"email":"%s@nelisa.org","password":"senha-forte","role":%q}`, strings.ToUpper(u.name[:1])+u.name[1:], u.name, u.role)
@@ -104,7 +104,7 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 		}
 		a.tokens[u.name], a.ids[u.name] = s.AccessToken, created.ID
 		if u.role == "reviewer" {
-			_, a.tokens[u.name] = enrollTwoFactor(t, a.h, s.AccessToken)
+			_, a.tokens[u.name] = enrollTwoFactor(t, a.h, s.AccessToken, "senha-propria-"+u.name)
 		}
 	}
 	return a

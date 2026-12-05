@@ -256,8 +256,9 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   não do token. Como o Next faz proxy na mesma origem, não há CORS.
 - Senha temporária (#11): a senha definida pelo Admin, no cadastro ou no
   reset, marca `must_change_password`. Até a troca, o `Authenticate` recusa
-  com 403 `password_change_required` toda rota fora de `/me` e
-  `/me/password` (montadas atrás de `SelfAuthenticator`); a senha nova
+  com 403 `password_change_required` toda rota fora de `/me`,
+  `/me/password` e `/me/2fa/*` (montadas atrás de `SelfAuthenticator`; a
+  ativação do 2FA recusa senha temporária no caso de uso); a senha nova
   precisa ser diferente da atual. O `web/` só lê a marca para levar a
   pessoa à tela de troca. O primeiro Admin (bootstrap) escolhe a própria
   senha e não passa por isso.
@@ -285,7 +286,8 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   vez; cada cinco errados seguidos bloqueiam os códigos da pessoa, por 15
   minutos e pelo dobro a cada bloqueio seguido, até 24 h. O aceite confere
   de novo, na mesma escrita, tudo o que o login leu. Ativar encerra as
-  sessões abertas só com a senha.
+  sessões abertas só com a senha. A ativação pede a senha atual e recusa
+  senha temporária; ninguém reseta o próprio 2FA.
   O reset é do Admin (`user.two_factor_reset`, na mesma transação) ou, se
   nenhum Admin entra, do comando `nelisa reset-2fa <e-mail>` no servidor
   (evento sem ator, `via: server`).

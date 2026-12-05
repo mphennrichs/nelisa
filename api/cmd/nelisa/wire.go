@@ -60,7 +60,7 @@ type teamModule struct {
 	// 2FA por ativar.
 	authenticate func(http.Handler) http.Handler
 	// authenticateSelf é o mesmo, mas aceita os dois: só para /me, a troca
-	// de senha e a ativação do 2FA.
+	// de senha e a ativação do 2FA (que recusa senha temporária).
 	authenticateSelf func(http.Handler) http.Handler
 }
 
@@ -77,7 +77,7 @@ func newTeamModule(cfg config.Config, p teamPorts, clk clock.Clock, logger *slog
 		Authenticate:     authenticate,
 		GetMe:            teamapp.NewGetMe(p.users),
 		ChangePassword:   teamapp.NewChangePassword(p.users, p.tokens, p.hasher, sessions, p.tx, clk),
-		SetupTwoFactor:   teamapp.NewSetupTwoFactor(p.users, p.box),
+		SetupTwoFactor:   teamapp.NewSetupTwoFactor(p.users, p.hasher, p.box),
 		ConfirmTwoFactor: teamapp.NewConfirmTwoFactor(p.users, p.tokens, p.box, sessions, p.tx, p.audit, clk),
 		ResetTwoFactor:   teamapp.NewResetTwoFactor(p.users, p.tokens, p.tx, p.audit, clk),
 		CreateUser:       teamapp.NewCreateUser(p.users, p.hasher, p.tx, p.audit, clk),

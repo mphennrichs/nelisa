@@ -465,8 +465,9 @@ export interface paths {
          *     autenticador precisa. A chave só vale depois de
          *     `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
          *     `/me`, a troca de senha e a ativação; com senha temporária, a troca
-         *     vem antes (403 `password_change_required`). Trocar de celular com o
-         *     2FA ativo é reset pelo Admin.
+         *     vem antes (403 `password_change_required`). Pede a senha atual, para
+         *     um token de acesso roubado não amarrar a conta a outro celular.
+         *     Trocar de celular com o 2FA ativo é reset por outro Admin.
          */
         post: {
             parameters: {
@@ -475,7 +476,11 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            requestBody?: never;
+            requestBody: {
+                content: {
+                    "application/json": components["schemas"]["SetupTwoFactorRequest"];
+                };
+            };
             responses: {
                 /** @description Chave do 2FA. Não vai para cache. */
                 200: {
@@ -486,8 +491,17 @@ export interface paths {
                         "application/json": components["schemas"]["TwoFactorSetup"];
                     };
                 };
+                400: components["responses"]["BadRequest"];
                 401: components["responses"]["Unauthorized"];
-                403: components["responses"]["Forbidden"];
+                /** @description `wrong_password`: a senha atual não confere; ou os do Forbidden (`password_change_required`) */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
                 /** @description `two_factor_already_enabled` */
                 409: {
                     headers: {
@@ -545,7 +559,7 @@ export interface paths {
                 };
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
-                /** @description `two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou nesse meio-tempo) */
+                /** @description `two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou ou a senha foi resetada nesse meio-tempo) */
                 409: {
                     headers: {
                         [name: string]: unknown;
@@ -828,6 +842,7 @@ export interface paths {
          *     role exigir, ela ativa o 2FA de novo no próximo login. Registrado na
          *     Auditoria (`user.two_factor_reset`). Se nenhum Admin consegue entrar,
          *     o mesmo reset é feito no servidor: `nelisa reset-2fa <e-mail>`.
+         *     Ninguém reseta o próprio 2FA (409 `cannot_reset_own_two_factor`).
          */
         post: {
             parameters: {
@@ -850,6 +865,15 @@ export interface paths {
                 401: components["responses"]["Unauthorized"];
                 403: components["responses"]["Forbidden"];
                 404: components["responses"]["UserNotFound"];
+                /** @description `cannot_reset_own_two_factor` */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
             };
         };
         delete?: never;
@@ -4370,6 +4394,10 @@ export interface components {
         LoginRequest: {
             /** Format: email */
             email: string;
+            password: string;
+        };
+        SetupTwoFactorRequest: {
+            /** @description Senha atual */
             password: string;
         };
         ChangePasswordRequest: {

@@ -90,7 +90,7 @@ func TestContentEndToEnd(t *testing.T) {
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &session) != nil {
 		t.Fatalf("bootstrap: %d %s", w.Code, w.Body)
 	}
-	_, tok := enrollTwoFactor(t, h, session.AccessToken)
+	_, tok := enrollTwoFactor(t, h, session.AccessToken, "senha-forte")
 
 	// Busca nas duas Casas.
 	w = do("GET", "/api/team/sources/search?kind=PEC&number=221&year=2019", "", tok)

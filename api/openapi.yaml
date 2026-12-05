@@ -234,16 +234,27 @@ paths:
         autenticador precisa. A chave só vale depois de
         `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
         `/me`, a troca de senha e a ativação; com senha temporária, a troca
-        vem antes (403 `password_change_required`). Trocar de celular com o
-        2FA ativo é reset pelo Admin.
+        vem antes (403 `password_change_required`). Pede a senha atual, para
+        um token de acesso roubado não amarrar a conta a outro celular.
+        Trocar de celular com o 2FA ativo é reset por outro Admin.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/SetupTwoFactorRequest" }
       responses:
         "200":
           description: Chave do 2FA. Não vai para cache.
           content:
             application/json:
               schema: { $ref: "#/components/schemas/TwoFactorSetup" }
+        "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
+        "403":
+          description: "`wrong_password`: a senha atual não confere; ou os do Forbidden (`password_change_required`)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
         "409":
           description: "`two_factor_already_enabled`"
           content:
@@ -272,7 +283,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "409":
-          description: "`two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou nesse meio-tempo)"
+          description: "`two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou ou a senha foi resetada nesse meio-tempo)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
@@ -406,11 +417,17 @@ paths:
         role exigir, ela ativa o 2FA de novo no próximo login. Registrado na
         Auditoria (`user.two_factor_reset`). Se nenhum Admin consegue entrar,
         o mesmo reset é feito no servidor: `nelisa reset-2fa <e-mail>`.
+        Ninguém reseta o próprio 2FA (409 `cannot_reset_own_two_factor`).
       responses:
         "204": { description: 2FA desligado }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/UserNotFound" }
+        "409":
+          description: "`cannot_reset_own_two_factor`"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
   /api/team/users/{id}/password:
     parameters:
       - $ref: "#/components/parameters/UserID"
@@ -2384,6 +2401,12 @@ components:
       properties:
         email: { type: string, format: email }
         password: { type: string }
+    SetupTwoFactorRequest:
+      type: object
+      additionalProperties: false
+      required: [password]
+      properties:
+        password: { type: string, description: Senha atual }
     ChangePasswordRequest:
       type: object
       additionalProperties: false

@@ -14,7 +14,7 @@ import (
 )
 
 func (e *env) setupTwoFactor() *app.SetupTwoFactor {
-	return app.NewSetupTwoFactor(e.w.Users(), fakes.Box{})
+	return app.NewSetupTwoFactor(e.w.Users(), fakes.Hasher{}, fakes.Box{})
 }
 func (e *env) confirmTwoFactor() *app.ConfirmTwoFactor {
 	return app.NewConfirmTwoFactor(e.w.Users(), e.w.Tokens(), fakes.Box{}, e.sessions, e.w.Tx(), e.w.Audit(), e.clk)
@@ -36,7 +36,7 @@ func (e *env) enrolled(t *testing.T, id, email, password string, role domain.Rol
 	t.Helper()
 	e.user(t, id, email, password, role)
 	ctx := as(id, role)
-	setup, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{})
+	setup, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: password})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,13 @@ func TestSetupTwoFactorGivesTheAuthenticatorItsKey(t *testing.T) {
 	e := newEnv()
 	e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleReviewer)
 	ctx := as("u1", domain.RoleReviewer)
-	setup, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{})
+	if _, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-errada"}); !errors.Is(err, app.ErrInvalidCredentials) {
+		t.Errorf("setup with a stolen access token and no password: %v", err)
+	}
+	if u, _ := e.w.Users().FindByID(ctx, "u1"); u.TwoFactorSecret != nil {
+		t.Error("a wrong password stores no key")
+	}
+	setup, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-certa"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +92,7 @@ func TestSetupTwoFactorGivesTheAuthenticatorItsKey(t *testing.T) {
 		t.Errorf("stored secret must be sealed for u1: %q, %v", u.TwoFactorSecret, err)
 	}
 
-	again, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{})
+	again, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-certa"})
 	if again.Secret == setup.Secret {
 		t.Error("restarting the setup draws a new key")
 	}
@@ -103,7 +109,7 @@ func TestConfirmTwoFactorEndsPasswordOnlySessions(t *testing.T) {
 		t.Errorf("confirm before setup: %v", err)
 	}
 	old, _ := e.login().Execute(context.Background(), app.LoginInput{Email: "ana@nelisa.org", Password: "senha-certa"})
-	setup, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{})
+	setup, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-certa"})
 	secret, _ := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(setup.Secret)
 
 	for _, code := range []string{"", "000000", domain.TOTPCode(secret, domain.TOTPStep(e.clk.Now())+2)} {
@@ -135,7 +141,7 @@ func TestConfirmTwoFactorEndsPasswordOnlySessions(t *testing.T) {
 	if last.Action != app.ActionUserTwoFactorEnable || last.ActorID != "u1" || last.TargetID != "u1" || !last.InTx {
 		t.Errorf("audit = %+v", last)
 	}
-	if _, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{}); !errors.Is(err, domain.ErrTwoFactorAlreadyEnabled) {
+	if _, err := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-certa"}); !errors.Is(err, domain.ErrTwoFactorAlreadyEnabled) {
 		t.Errorf("setup over an active 2FA: %v", err)
 	}
 	if _, err := e.confirmTwoFactor().Execute(ctx, app.ConfirmTwoFactorInput{Code: e.code(secret)}); !errors.Is(err, domain.ErrTwoFactorAlreadyEnabled) {
@@ -147,7 +153,7 @@ func TestConfirmTwoFactorRollsBackWhenAuditFails(t *testing.T) {
 	e := newEnv()
 	e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleAdmin)
 	ctx := as("u1", domain.RoleAdmin)
-	setup, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{})
+	setup, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-certa"})
 	secret, _ := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(setup.Secret)
 	e.w.AuditErr = fakes.ErrBoom
 	if _, err := e.confirmTwoFactor().Execute(ctx, app.ConfirmTwoFactorInput{Code: e.code(secret)}); !errors.Is(err, fakes.ErrBoom) {
@@ -188,7 +194,7 @@ func TestReviewerAndAdminReachOnlyTheirAccountUntil2FA(t *testing.T) {
 		t.Errorf("temporary password and no 2FA: %v", err)
 	}
 	bia := as("bia", domain.RoleReviewer)
-	if _, err := e.setupTwoFactor().Execute(bia, app.SetupTwoFactorInput{}); !errors.Is(err, app.ErrPasswordChangeRequired) {
+	if _, err := e.setupTwoFactor().Execute(bia, app.SetupTwoFactorInput{Password: "senha-certa"}); !errors.Is(err, app.ErrPasswordChangeRequired) {
 		t.Errorf("setup with a temporary password: %v", err)
 	}
 	if _, err := e.confirmTwoFactor().Execute(bia, app.ConfirmTwoFactorInput{Code: e.code([]byte("12345678901234567890"))}); !errors.Is(err, app.ErrPasswordChangeRequired) {
@@ -344,6 +350,9 @@ func TestResetTwoFactor(t *testing.T) {
 		if err := e.resetTwoFactor().Execute(as("u1", role), app.ResetTwoFactorInput{UserID: "u1"}); !errors.Is(err, app.ErrForbidden) {
 			t.Errorf("%s resets 2FA: %v", role, err)
 		}
+	}
+	if err := e.resetTwoFactor().Execute(as("admin", domain.RoleAdmin), app.ResetTwoFactorInput{UserID: "admin"}); !errors.Is(err, domain.ErrCannotResetOwnTwoFactor) {
+		t.Errorf("admin resets own 2FA: %v", err)
 	}
 	if err := e.resetTwoFactor().Execute(as("admin", domain.RoleAdmin), app.ResetTwoFactorInput{UserID: "nobody"}); !errors.Is(err, domain.ErrUserNotFound) {
 		t.Errorf("unknown user: %v", err)

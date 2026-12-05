@@ -75,7 +75,8 @@ func TestAdminWithoutTwoFactorActivatesItFirst(t *testing.T) {
 	}
 	wantError(t, s.do(req{method: "POST", path: "/api/team/me/2fa/confirm", bearer: tok, body: `{"code":"123456"}`}), http.StatusConflict, "two_factor_not_started")
 
-	w := s.do(req{method: "POST", path: "/api/team/me/2fa/setup", bearer: tok})
+	wantError(t, s.do(req{method: "POST", path: "/api/team/me/2fa/setup", bearer: tok, body: `{"password":"errada"}`}), http.StatusForbidden, "wrong_password")
+	w := s.do(req{method: "POST", path: "/api/team/me/2fa/setup", bearer: tok, body: `{"password":"senha-certa"}`})
 	var setup struct {
 		Secret string `json:"secret"`
 		URI    string `json:"otpauth_uri"`
@@ -97,7 +98,7 @@ func TestAdminWithoutTwoFactorActivatesItFirst(t *testing.T) {
 	if w := s.do(req{method: "GET", path: "/api/team/users", bearer: sess.AccessToken}); w.Code != http.StatusOK {
 		t.Errorf("/users after 2FA = %d %s", w.Code, w.Body)
 	}
-	wantError(t, s.do(req{method: "POST", path: "/api/team/me/2fa/setup", bearer: sess.AccessToken}), http.StatusConflict, "two_factor_already_enabled")
+	wantError(t, s.do(req{method: "POST", path: "/api/team/me/2fa/setup", bearer: sess.AccessToken, body: `{"password":"senha-certa"}`}), http.StatusConflict, "two_factor_already_enabled")
 }
 
 func TestOnlyAdminResetsTwoFactor(t *testing.T) {
@@ -111,6 +112,7 @@ func TestOnlyAdminResetsTwoFactor(t *testing.T) {
 	}
 	admin := s.tokenFor("a1", auth.RoleAdmin)
 	wantError(t, s.do(req{method: "POST", path: "/api/team/users/nobody/2fa/reset", bearer: admin}), http.StatusNotFound, "user_not_found")
+	wantError(t, s.do(req{method: "POST", path: "/api/team/users/a1/2fa/reset", bearer: admin}), http.StatusConflict, "cannot_reset_own_two_factor")
 	if w := s.do(req{method: "POST", path: "/api/team/users/r1/2fa/reset", bearer: admin}); w.Code != http.StatusNoContent {
 		t.Fatalf("reset = %d %s", w.Code, w.Body)
 	}

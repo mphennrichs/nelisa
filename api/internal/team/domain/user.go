@@ -24,12 +24,15 @@ var (
 	// Admin cadastra pessoas.
 	ErrLastAdmin            = errors.New("team: precisa sobrar ao menos um Admin")
 	ErrCannotDeactivateSelf = errors.New("team: ninguém desativa a própria conta")
+	// ErrCannotResetOwnTwoFactor: o próprio 2FA só se reseta por outro Admin
+	// ou no servidor.
+	ErrCannotResetOwnTwoFactor = errors.New("team: ninguém reseta o próprio 2FA")
 	// ErrCredentialsChanged: a senha mudou entre a leitura e a gravação.
 	ErrCredentialsChanged = errors.New("team: a senha mudou nesse meio-tempo; tente de novo")
 	// ErrTwoFactorAlreadyEnabled: trocar de celular passa pelo reset do Admin.
 	ErrTwoFactorAlreadyEnabled = errors.New("team: 2FA já ativado")
-	// ErrTwoFactorSetupChanged: a ativação recomeçou (chave nova) entre o
-	// código e a gravação.
+	// ErrTwoFactorSetupChanged: a ativação recomeçou (chave nova) ou a senha
+	// foi resetada entre o código e a gravação.
 	ErrTwoFactorSetupChanged = errors.New("team: a ativação do 2FA mudou nesse meio-tempo; comece de novo")
 	// ErrTwoFactorCodeStale: o que o login leu (passo, bloqueio, chave, corte
 	// de sessão) mudou antes da gravação.
