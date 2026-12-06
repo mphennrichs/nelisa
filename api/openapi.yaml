@@ -235,7 +235,9 @@ paths:
         `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
         `/me`, a troca de senha e a ativação; com senha temporária, a troca
         vem antes (403 `password_change_required`). Pede a senha atual, para
-        um token de acesso roubado não amarrar a conta a outro celular.
+        um token de acesso roubado não amarrar a conta a outro celular;
+        limite de 10 requisições por minuto por IP, compartilhado com o
+        confirm.
         Trocar de celular com o 2FA ativo é reset por outro Admin.
       requestBody:
         required: true
@@ -260,6 +262,7 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }
+        "429": { $ref: "#/components/responses/TooManyRequests" }
   /api/team/me/2fa/confirm:
     post:
       tags: [conta]
@@ -267,7 +270,9 @@ paths:
       description: |
         Encerra as sessões abertas só com a senha, inclusive a atual, e
         devolve uma sessão nova. Registrado na Auditoria
-        (`user.two_factor_enable`).
+        (`user.two_factor_enable`). Os códigos errados contam no mesmo
+        bloqueio do login com 2FA. Limite de 10 requisições por minuto por
+        IP, compartilhado com o setup.
       requestBody:
         required: true
         content:
@@ -284,6 +289,11 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409":
           description: "`two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou ou a senha foi resetada nesse meio-tempo)"
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
+        "429":
+          description: "`two_factor_locked` (códigos bloqueados por erros seguidos) ou `too_many_requests` (limite por IP)"
           content:
             application/json:
               schema: { $ref: "#/components/schemas/Error" }

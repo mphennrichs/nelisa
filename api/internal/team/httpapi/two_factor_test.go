@@ -63,6 +63,19 @@ func TestTwoFactorCodeSharesTheLoginRateLimit(t *testing.T) {
 		http.StatusTooManyRequests, "too_many_requests")
 }
 
+// Com um token roubado, nem a senha do setup nem o código do confirm vão no chute.
+func TestTwoFactorActivationIsRateLimitedPerIP(t *testing.T) {
+	s := newServer(t, true, "")
+	u, _ := domain.NewUser("a1", "Admin", "admin@nelisa.org", "hashed:senha-certa", domain.RoleAdmin, false, t0)
+	s.w.Put(u)
+	tok := s.tokenFor("a1", auth.RoleAdmin)
+	for range 10 {
+		s.do(req{method: "POST", path: "/api/team/me/2fa/setup", bearer: tok, body: `{"password":"errada"}`, remote: "203.0.113.1:1000"})
+	}
+	wantError(t, s.do(req{method: "POST", path: "/api/team/me/2fa/confirm", bearer: tok, body: `{"code":"000000"}`, remote: "203.0.113.1:1000"}),
+		http.StatusTooManyRequests, "too_many_requests")
+}
+
 func TestAdminWithoutTwoFactorActivatesItFirst(t *testing.T) {
 	s := newServer(t, true, "")
 	u, _ := domain.NewUser("a1", "Admin", "admin@nelisa.org", "hashed:senha-certa", domain.RoleAdmin, false, t0)

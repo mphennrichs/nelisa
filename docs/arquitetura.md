@@ -283,8 +283,9 @@ pegadinhas de cada uma estão em [`fontes-oficiais.md`](fontes-oficiais.md).
   a Auditoria como `user.login_challenge`) e a sessão sai em
   `POST /auth/login/2fa`. A chave fica cifrada (AES-256-GCM,
   `TOTP_ENCRYPTION_KEY`, amarrada ao id da pessoa). Cada código vale uma
-  vez; cada cinco errados seguidos bloqueiam os códigos da pessoa, por 15
-  minutos e pelo dobro a cada bloqueio seguido, até 24 h. O aceite confere
+  vez; cada cinco errados seguidos, no login ou na ativação, bloqueiam os
+  códigos da pessoa, por 15 minutos e pelo dobro a cada bloqueio seguido,
+  até 24 h; a ativação ainda tem limite por IP. O aceite confere
   de novo, na mesma escrita, tudo o que o login leu. Ativar encerra as
   sessões abertas só com a senha. A ativação pede a senha atual e recusa
   senha temporária; ninguém reseta o próprio 2FA.

@@ -242,7 +242,8 @@ func (r users) StartTwoFactorSetup(_ context.Context, u domain.User) error {
 
 func (r users) EnableTwoFactor(_ context.Context, u domain.User) error {
 	return r.update(u.ID, func(cur *domain.User) error {
-		if cur.TwoFactorEnabled() || string(cur.TwoFactorSecret) != string(u.TwoFactorSecret) || cur.MustChangePassword {
+		if cur.TwoFactorEnabled() || string(cur.TwoFactorSecret) != string(u.TwoFactorSecret) || cur.MustChangePassword ||
+			cur.TwoFactorLocked(*u.TwoFactorEnabledAt) {
 			return domain.ErrTwoFactorSetupChanged
 		}
 		cur.TwoFactorEnabledAt, cur.TwoFactorLastStep = u.TwoFactorEnabledAt, u.TwoFactorLastStep

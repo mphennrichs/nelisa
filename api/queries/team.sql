@@ -59,8 +59,9 @@ WHERE id = sqlc.arg(id) AND two_factor_enabled_at IS NULL;
 
 -- name: EnableTwoFactor :execrows
 -- Só com a chave que o código conferiu (uma ativação recomeçada em paralelo
--- não é ativada com a chave velha) e sem senha temporária, que um reset de
--- senha no meio-tempo pode ter posto. O corte de sessões nunca volta atrás.
+-- não é ativada com a chave velha), sem senha temporária, que um reset de
+-- senha no meio-tempo pode ter posto, e sem bloqueio por códigos errados
+-- em paralelo. O corte de sessões nunca volta atrás.
 UPDATE team.users
 SET two_factor_enabled_at = sqlc.arg(enabled_at),
     two_factor_last_step = sqlc.arg(last_step),
@@ -68,7 +69,8 @@ SET two_factor_enabled_at = sqlc.arg(enabled_at),
     two_factor_locked_until = NULL,
     sessions_valid_after = GREATEST(sessions_valid_after, sqlc.arg(sessions_valid_after)::timestamptz)
 WHERE id = sqlc.arg(id) AND two_factor_enabled_at IS NULL AND two_factor_secret = sqlc.arg(two_factor_secret)
-  AND NOT must_change_password;
+  AND NOT must_change_password
+  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= sqlc.arg(enabled_at));
 
 -- name: ResetTwoFactor :execrows
 UPDATE team.users

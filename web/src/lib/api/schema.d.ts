@@ -466,7 +466,9 @@ export interface paths {
          *     `POST /api/team/me/2fa/confirm`. Revisor e Admin sem 2FA só alcançam
          *     `/me`, a troca de senha e a ativação; com senha temporária, a troca
          *     vem antes (403 `password_change_required`). Pede a senha atual, para
-         *     um token de acesso roubado não amarrar a conta a outro celular.
+         *     um token de acesso roubado não amarrar a conta a outro celular;
+         *     limite de 10 requisições por minuto por IP, compartilhado com o
+         *     confirm.
          *     Trocar de celular com o 2FA ativo é reset por outro Admin.
          */
         post: {
@@ -511,6 +513,7 @@ export interface paths {
                         "application/json": components["schemas"]["Error"];
                     };
                 };
+                429: components["responses"]["TooManyRequests"];
             };
         };
         delete?: never;
@@ -532,7 +535,9 @@ export interface paths {
          * Conclui a ativação do 2FA com o primeiro código do app
          * @description Encerra as sessões abertas só com a senha, inclusive a atual, e
          *     devolve uma sessão nova. Registrado na Auditoria
-         *     (`user.two_factor_enable`).
+         *     (`user.two_factor_enable`). Os códigos errados contam no mesmo
+         *     bloqueio do login com 2FA. Limite de 10 requisições por minuto por
+         *     IP, compartilhado com o setup.
          */
         post: {
             parameters: {
@@ -561,6 +566,15 @@ export interface paths {
                 403: components["responses"]["Forbidden"];
                 /** @description `two_factor_not_started` (sem setup), `two_factor_already_enabled` ou `two_factor_setup_changed` (a ativação recomeçou ou a senha foi resetada nesse meio-tempo) */
                 409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+                /** @description `two_factor_locked` (códigos bloqueados por erros seguidos) ou `too_many_requests` (limite por IP) */
+                429: {
                     headers: {
                         [name: string]: unknown;
                     };

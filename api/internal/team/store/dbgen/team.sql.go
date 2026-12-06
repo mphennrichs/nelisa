@@ -167,6 +167,7 @@ SET two_factor_enabled_at = $1,
     sessions_valid_after = GREATEST(sessions_valid_after, $3::timestamptz)
 WHERE id = $4 AND two_factor_enabled_at IS NULL AND two_factor_secret = $5
   AND NOT must_change_password
+  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= $1)
 `
 
 type EnableTwoFactorParams struct {
@@ -178,8 +179,9 @@ type EnableTwoFactorParams struct {
 }
 
 // Só com a chave que o código conferiu (uma ativação recomeçada em paralelo
-// não é ativada com a chave velha) e sem senha temporária, que um reset de
-// senha no meio-tempo pode ter posto. O corte de sessões nunca volta atrás.
+// não é ativada com a chave velha), sem senha temporária, que um reset de
+// senha no meio-tempo pode ter posto, e sem bloqueio por códigos errados
+// em paralelo. O corte de sessões nunca volta atrás.
 func (q *Queries) EnableTwoFactor(ctx context.Context, arg EnableTwoFactorParams) (int64, error) {
 	result, err := q.db.Exec(ctx, enableTwoFactor,
 		arg.EnabledAt,

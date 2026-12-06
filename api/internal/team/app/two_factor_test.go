@@ -164,6 +164,36 @@ func TestConfirmTwoFactorRollsBackWhenAuditFails(t *testing.T) {
 	}
 }
 
+func TestConfirmTwoFactorLocksAfterTooManyWrongCodes(t *testing.T) {
+	e := newEnv()
+	e.user(t, "u1", "ana@nelisa.org", "senha-certa", domain.RoleAdmin)
+	ctx := as("u1", domain.RoleAdmin)
+	setup, _ := e.setupTwoFactor().Execute(ctx, app.SetupTwoFactorInput{Password: "senha-certa"})
+	secret, _ := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(setup.Secret)
+	try := func(code string) error {
+		_, err := e.confirmTwoFactor().Execute(ctx, app.ConfirmTwoFactorInput{Code: code})
+		return err
+	}
+	for i := 1; i < domain.MaxTwoFactorFailures; i++ {
+		if err := try("000000"); !errors.Is(err, app.ErrInvalidTwoFactorCode) {
+			t.Fatalf("wrong code %d: %v", i, err)
+		}
+	}
+	if err := try("000000"); !errors.Is(err, app.ErrTwoFactorLocked) {
+		t.Fatalf("the last wrong code locks: %v", err)
+	}
+	if err := try(e.code(secret)); !errors.Is(err, app.ErrTwoFactorLocked) {
+		t.Errorf("right code while locked: %v", err)
+	}
+	if u, _ := e.w.Users().FindByID(ctx, "u1"); u.TwoFactorEnabled() {
+		t.Fatal("enabled while locked")
+	}
+	e.clk.Advance(domain.TwoFactorLockout)
+	if err := try(e.code(secret)); err != nil {
+		t.Errorf("after the lockout: %v", err)
+	}
+}
+
 func TestReviewerAndAdminReachOnlyTheirAccountUntil2FA(t *testing.T) {
 	e := newEnv()
 	ctx := context.Background()
@@ -244,6 +274,14 @@ func TestLoginWithTwoFactor(t *testing.T) {
 	if last := ev[len(ev)-1]; last.Action != app.ActionUserLoginFailed || last.ActorID != "" || last.TargetID != "u1" || last.Metadata["reason"] != app.LoginFailedTwoFactorCode {
 		t.Errorf("failure audit = %+v", last)
 	}
+}
+
+// O 2FA ativo vale por si, não pela role: Editor que ativou por opção, ou
+// Revisor rebaixado, continua precisando do código.
+func TestEditorWithTwoFactorGetsTheChallenge(t *testing.T) {
+	e := newEnv()
+	e.enrolled(t, "u1", "edu@nelisa.org", "senha-certa", domain.RoleEditor)
+	e.challenge(t, "edu@nelisa.org", "senha-certa")
 }
 
 func TestTwoFactorLocksAfterTooManyWrongCodes(t *testing.T) {

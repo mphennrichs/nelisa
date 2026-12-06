@@ -129,8 +129,9 @@ func (uc *SetupTwoFactor) Execute(ctx context.Context, in SetupTwoFactorInput) (
 	if err != nil {
 		return TwoFactorSetup{}, err
 	}
-	// Quem sabe a senha temporária (o Admin) não ativa o 2FA da pessoa com o
-	// próprio celular.
+	// A senha temporária, que o Admin conhece, não basta para ativar; um
+	// Admin que reseta senha e 2FA de alguém e entra no lugar dele só é pego
+	// pela Auditoria.
 	if user.MustChangePassword {
 		return TwoFactorSetup{}, ErrPasswordChangeRequired
 	}
@@ -194,13 +195,24 @@ func (uc *ConfirmTwoFactor) Execute(ctx context.Context, in ConfirmTwoFactorInpu
 	if user.TwoFactorSecret == nil {
 		return Session{}, ErrTwoFactorNotStarted
 	}
+	now := uc.clock.Now()
+	if user.TwoFactorLocked(now) {
+		return Session{}, ErrTwoFactorLocked
+	}
 	secret, err := uc.box.Open(user.TwoFactorSecret, []byte(user.ID))
 	if err != nil {
 		return Session{}, fmt.Errorf("abrindo chave do 2FA: %w", err)
 	}
-	now := uc.clock.Now()
 	step, ok := domain.MatchTOTP(secret, strings.TrimSpace(in.Code), now)
 	if !ok {
+		// Conta no mesmo bloqueio do login: um token roubado não chuta o código.
+		until, err := uc.users.RejectTwoFactorCode(ctx, user.ID, now)
+		if err != nil {
+			return Session{}, err
+		}
+		if until != nil {
+			return Session{}, ErrTwoFactorLocked
+		}
 		return Session{}, ErrInvalidTwoFactorCode
 	}
 	user.EnableTwoFactor(step, now)

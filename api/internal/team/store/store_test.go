@@ -170,6 +170,14 @@ func TestUsersTwoFactor(t *testing.T) {
 	if err := users.AcceptTwoFactorCode(ctx, u, 10, t0, t0); !errors.Is(err, domain.ErrTwoFactorCodeStale) {
 		t.Errorf("a pending setup accepts no login code: %v", err)
 	}
+	// Uma troca de senha posterior à leitura não é desfeita pela ativação.
+	later := t0.Add(time.Minute)
+	reset := u
+	reset.ResetPassword("outro-hash", later)
+	reset.MustChangePassword = false
+	if err := users.UpdatePassword(ctx, reset, u.PasswordHash); err != nil {
+		t.Fatal(err)
+	}
 	stale := u
 	stale.EnableTwoFactor(10, t0)
 	_ = u.StartTwoFactorSetup([]byte("chave-selada"))
@@ -179,12 +187,18 @@ func TestUsersTwoFactor(t *testing.T) {
 	if err := users.EnableTwoFactor(ctx, stale); !errors.Is(err, domain.ErrTwoFactorSetupChanged) {
 		t.Errorf("enabling a replaced key: %v", err)
 	}
-	// Uma troca de senha posterior à leitura não é desfeita pela ativação.
-	later := t0.Add(time.Minute)
-	reset := u
-	reset.ResetPassword("outro-hash", later)
-	reset.MustChangePassword = false
-	if err := users.UpdatePassword(ctx, reset, u.PasswordHash); err != nil {
+	// Códigos errados em paralelo bloquearam depois da leitura.
+	for i := 0; i < domain.MaxTwoFactorFailures; i++ {
+		if _, err := users.RejectTwoFactorCode(ctx, id1, t0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	locked := u
+	locked.EnableTwoFactor(10, t0)
+	if err := users.EnableTwoFactor(ctx, locked); !errors.Is(err, domain.ErrTwoFactorSetupChanged) {
+		t.Errorf("enabling while locked: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE team.users SET two_factor_locked_until = NULL WHERE id = $1`, id1); err != nil {
 		t.Fatal(err)
 	}
 	u.EnableTwoFactor(10, t0)

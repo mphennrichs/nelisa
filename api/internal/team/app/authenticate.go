@@ -13,9 +13,8 @@ type AuthenticateInput struct {
 	AccessToken string
 	// ForSelf: a rota é das que alcançam quem ainda tem senha temporária ou
 	// 2FA por ativar (o próprio cadastro, a troca de senha e a ativação, que
-	// recusa senha temporária). Nas
-	// outras, essa pessoa recebe ErrPasswordChangeRequired ou
-	// ErrTwoFactorSetupRequired.
+	// recusa senha temporária). Nas outras, essa pessoa recebe
+	// ErrPasswordChangeRequired ou ErrTwoFactorSetupRequired.
 	ForSelf bool
 }
 

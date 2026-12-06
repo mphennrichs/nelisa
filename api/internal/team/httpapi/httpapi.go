@@ -26,9 +26,10 @@ const (
 	RefreshCookiePath = "/api/team/auth"
 
 	// Limites por IP. Login e bootstrap são alvo de força bruta; 10/min
-	// deixa espaço para algumas senhas digitadas errado. O refresh é
-	// chamado sozinho pelo front a cada expiração do token de acesso: balde
-	// próprio e mais folgado.
+	// deixa espaço para algumas senhas digitadas errado. A ativação do 2FA
+	// (senha e primeiro código) tem balde próprio com o mesmo limite. O
+	// refresh é chamado sozinho pelo front a cada expiração do token de
+	// acesso: balde próprio e mais folgado.
 	loginPerMinute   = 10
 	refreshPerMinute = 30
 )
@@ -99,8 +100,12 @@ func (h *Handlers) RegisterAuth(r chi.Router) {
 func (h *Handlers) RegisterSelf(r chi.Router) {
 	r.Get("/me", h.getMe)
 	r.Post("/me/password", h.changePassword)
-	r.Post("/me/2fa/setup", h.setupTwoFactor)
-	r.Post("/me/2fa/confirm", h.confirmTwoFactor)
+	// Com um token roubado, a senha do setup e o código do confirm são
+	// alvo de força bruta.
+	enrollLimit := httprate.LimitBy(loginPerMinute, time.Minute, h.opts.LimitKey,
+		httprate.WithLimitHandler(tooManyRequests))
+	r.With(enrollLimit).Post("/me/2fa/setup", h.setupTwoFactor)
+	r.With(enrollLimit).Post("/me/2fa/confirm", h.confirmTwoFactor)
 }
 
 // RegisterAuthenticated monta as rotas que exigem login. r já deve estar
@@ -160,13 +165,12 @@ type sessionDTO struct {
 }
 
 type userDTO struct {
-	ID                 string `json:"id"`
-	Name               string `json:"name"`
-	Email              string `json:"email"`
-	Role               string `json:"role"`
-	MustChangePassword bool   `json:"must_change_password"`
-	TwoFactorEnabled   bool   `json:"two_factor_enabled"`
-	// TwoFactorSetupRequired: a role exige 2FA e ele não está ativo.
+	ID                     string  `json:"id"`
+	Name                   string  `json:"name"`
+	Email                  string  `json:"email"`
+	Role                   string  `json:"role"`
+	MustChangePassword     bool    `json:"must_change_password"`
+	TwoFactorEnabled       bool    `json:"two_factor_enabled"`
 	TwoFactorSetupRequired bool    `json:"two_factor_setup_required"`
 	Active                 bool    `json:"active"`
 	DeactivatedAt          *string `json:"deactivated_at"`
@@ -320,9 +324,7 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	s, err := h.uc.ChangePassword.Execute(r.Context(), app.ChangePasswordInput(req))
 	if errors.Is(err, app.ErrInvalidCredentials) {
-		// 403, não 401: a sessão continua válida, só a senha atual é que
-		// não confere; o front não deve tratar como "deslogado".
-		httpx.WriteError(w, http.StatusForbidden, "wrong_password", "A senha atual não confere.")
+		writeWrongPassword(w)
 		return
 	}
 	if err != nil {
@@ -331,6 +333,12 @@ func (h *Handlers) changePassword(w http.ResponseWriter, r *http.Request) {
 	}
 	// Todas as sessões acabaram, inclusive esta: entrega a nova.
 	h.writeSession(w, http.StatusOK, s)
+}
+
+// writeWrongPassword responde 403, não 401: a sessão continua válida, só a
+// senha atual é que não confere; o front não deve tratar como "deslogado".
+func writeWrongPassword(w http.ResponseWriter) {
+	httpx.WriteError(w, http.StatusForbidden, "wrong_password", "A senha atual não confere.")
 }
 
 func (h *Handlers) setupTwoFactor(w http.ResponseWriter, r *http.Request) {
@@ -342,7 +350,7 @@ func (h *Handlers) setupTwoFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	setup, err := h.uc.SetupTwoFactor.Execute(r.Context(), app.SetupTwoFactorInput(req))
 	if errors.Is(err, app.ErrInvalidCredentials) {
-		httpx.WriteError(w, http.StatusForbidden, "wrong_password", "A senha atual não confere.")
+		writeWrongPassword(w)
 		return
 	}
 	if err != nil {
