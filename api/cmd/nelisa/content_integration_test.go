@@ -70,7 +70,7 @@ func TestContentEndToEnd(t *testing.T) {
 	}
 	sched := newRiverSchedulers(jobs.NewInserter(inserter))
 	content := newContentModule(newContentUseCases(postgresContentPorts(pool, clk, sched, sources), clk, testAntiAbuse(t)), contributionOptions(cfg), logger)
-	h := newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk), clk, logger), content, logger)
+	h := newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk, testBox()), clk, logger), content, logger)
 
 	do := func(method, path, body, bearer string) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -90,7 +90,7 @@ func TestContentEndToEnd(t *testing.T) {
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &session) != nil {
 		t.Fatalf("bootstrap: %d %s", w.Code, w.Body)
 	}
-	tok := session.AccessToken
+	_, tok := enrollTwoFactor(t, h, session.AccessToken, "senha-forte")
 
 	// Busca nas duas Casas.
 	w = do("GET", "/api/team/sources/search?kind=PEC&number=221&year=2019", "", tok)

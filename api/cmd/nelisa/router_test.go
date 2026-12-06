@@ -17,6 +17,7 @@ import (
 	"github.com/mphennrichs/nelisa/api/internal/platform/clock"
 	"github.com/mphennrichs/nelisa/api/internal/platform/config"
 	"github.com/mphennrichs/nelisa/api/internal/platform/httpx"
+	"github.com/mphennrichs/nelisa/api/internal/platform/secretbox"
 	"github.com/mphennrichs/nelisa/api/internal/platform/turnstile"
 	progressfakes "github.com/mphennrichs/nelisa/api/internal/progress/app/fakes"
 	propfakes "github.com/mphennrichs/nelisa/api/internal/proposition/app/fakes"
@@ -65,8 +66,17 @@ func testAntiAbuse(t *testing.T) contribAntiAbuse {
 
 func fakeTeam(logger *slog.Logger) teamModule {
 	w := fakes.NewWorld()
-	p := teamPorts{users: w.Users(), tokens: w.Tokens(), tx: w.Tx(), audit: w.Audit(), hasher: fakes.Hasher{}}
+	p := teamPorts{users: w.Users(), tokens: w.Tokens(), tx: w.Tx(), audit: w.Audit(), hasher: fakes.Hasher{}, box: fakes.Box{}}
 	return newTeamModule(testConfig(), p, clock.System{}, logger)
+}
+
+// testBox é a cifra do 2FA dos testes de ponta a ponta.
+func testBox() secretbox.Box {
+	b, err := secretbox.New(make([]byte, secretbox.KeyBytes))
+	if err != nil {
+		panic(err)
+	}
+	return b
 }
 
 // noScheduler descarta os jobs: o roteador não precisa do River.

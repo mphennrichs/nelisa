@@ -230,6 +230,87 @@ func (r users) UpdateDeactivation(_ context.Context, u domain.User) error {
 	return nil
 }
 
+func (r users) StartTwoFactorSetup(_ context.Context, u domain.User) error {
+	return r.update(u.ID, func(cur *domain.User) error {
+		if cur.TwoFactorEnabled() {
+			return domain.ErrTwoFactorAlreadyEnabled
+		}
+		cur.TwoFactorSecret = u.TwoFactorSecret
+		return nil
+	})
+}
+
+func (r users) EnableTwoFactor(_ context.Context, u domain.User) error {
+	return r.update(u.ID, func(cur *domain.User) error {
+		if cur.TwoFactorEnabled() || string(cur.TwoFactorSecret) != string(u.TwoFactorSecret) || cur.MustChangePassword ||
+			cur.TwoFactorLocked(*u.TwoFactorEnabledAt) {
+			return domain.ErrTwoFactorSetupChanged
+		}
+		cur.TwoFactorEnabledAt, cur.TwoFactorLastStep = u.TwoFactorEnabledAt, u.TwoFactorLastStep
+		cur.TwoFactorFailures, cur.TwoFactorLockedUntil = 0, nil
+		cur.SessionsValidAfter = later(cur.SessionsValidAfter, u.SessionsValidAfter)
+		return nil
+	})
+}
+
+func (r users) ResetTwoFactor(_ context.Context, u domain.User) error {
+	return r.update(u.ID, func(cur *domain.User) error {
+		cur.TwoFactorSecret, cur.TwoFactorEnabledAt, cur.TwoFactorLastStep = nil, nil, 0
+		cur.TwoFactorFailures, cur.TwoFactorLockedUntil = 0, nil
+		cur.SessionsValidAfter = later(cur.SessionsValidAfter, u.SessionsValidAfter)
+		return nil
+	})
+}
+
+func (r users) AcceptTwoFactorCode(_ context.Context, u domain.User, step int64, challengeIssuedAt, now time.Time) error {
+	err := r.update(u.ID, func(cur *domain.User) error {
+		if !cur.TwoFactorEnabled() || string(cur.TwoFactorSecret) != string(u.TwoFactorSecret) || !cur.SessionValid(challengeIssuedAt) ||
+			step <= cur.TwoFactorLastStep || cur.TwoFactorLocked(now) {
+			return domain.ErrTwoFactorCodeStale
+		}
+		cur.TwoFactorLastStep, cur.TwoFactorFailures = step, 0
+		return nil
+	})
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return domain.ErrTwoFactorCodeStale
+	}
+	return err
+}
+
+func (r users) RejectTwoFactorCode(_ context.Context, id string, now time.Time) (*time.Time, error) {
+	var locked *time.Time
+	err := r.update(id, func(cur *domain.User) error {
+		cur.TwoFactorFailures++
+		if d := domain.TwoFactorLockoutAfter(cur.TwoFactorFailures); d > 0 {
+			until := now.Add(d)
+			cur.TwoFactorLockedUntil, locked = &until, &until
+		}
+		return nil
+	})
+	return locked, err
+}
+
+func (r users) update(id string, fn func(*domain.User) error) error {
+	r.w.mu.Lock()
+	defer r.w.mu.Unlock()
+	cur, ok := r.w.users[id]
+	if !ok {
+		return domain.ErrUserNotFound
+	}
+	if err := fn(&cur); err != nil {
+		return err
+	}
+	r.w.users[id] = cur
+	return nil
+}
+
+func later(a, b *time.Time) *time.Time {
+	if a == nil || (b != nil && b.After(*a)) {
+		return b
+	}
+	return a
+}
+
 // --- refresh tokens ---
 
 type tokens struct{ w *World }
@@ -292,6 +373,22 @@ type Hasher struct{}
 
 func (Hasher) Hash(plain string) (string, error) { return "hashed:" + plain, nil }
 func (Hasher) Verify(plain, hash string) bool    { return hash == "hashed:"+plain }
+
+// Box "cifra" juntando o contexto, só para teste: abrir com outro contexto
+// falha, como no secretbox.
+type Box struct{}
+
+func (Box) Seal(plain, context []byte) ([]byte, error) {
+	return append(append(append([]byte("sealed:"), context...), ':'), plain...), nil
+}
+
+func (Box) Open(sealed, context []byte) ([]byte, error) {
+	plain, ok := strings.CutPrefix(string(sealed), "sealed:"+string(context)+":")
+	if !ok {
+		return nil, errors.New("fakes: segredo de outro contexto")
+	}
+	return []byte(plain), nil
+}
 
 // ErrBoom é um erro qualquer para simular falha de infraestrutura.
 var ErrBoom = errors.New("fakes: falha simulada")

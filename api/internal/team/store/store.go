@@ -98,13 +98,7 @@ func (s *Users) UpdatePassword(ctx context.Context, u domain.User, prevHash stri
 	if err != nil {
 		return notFoundOr(err, "gravando senha")
 	}
-	if n == 0 {
-		if _, err := s.FindByID(ctx, u.ID); err != nil {
-			return err
-		}
-		return domain.ErrCredentialsChanged
-	}
-	return nil
+	return s.zeroRowsMean(ctx, n, u.ID, domain.ErrCredentialsChanged)
 }
 
 func (s *Users) UpdateRole(ctx context.Context, id string, role domain.Role) (domain.User, error) {
@@ -123,6 +117,80 @@ func (s *Users) UpdateDeactivation(ctx context.Context, u domain.User) error {
 		return domain.ErrUserNotFound
 	}
 	return nil
+}
+
+func (s *Users) StartTwoFactorSetup(ctx context.Context, u domain.User) error {
+	n, err := s.q(ctx).StartTwoFactorSetup(ctx, dbgen.StartTwoFactorSetupParams{ID: u.ID, TwoFactorSecret: u.TwoFactorSecret})
+	if err != nil {
+		return notFoundOr(err, "guardando chave do 2FA")
+	}
+	return s.zeroRowsMean(ctx, n, u.ID, domain.ErrTwoFactorAlreadyEnabled)
+}
+
+func (s *Users) EnableTwoFactor(ctx context.Context, u domain.User) error {
+	n, err := s.q(ctx).EnableTwoFactor(ctx, dbgen.EnableTwoFactorParams{
+		ID: u.ID, TwoFactorSecret: u.TwoFactorSecret, EnabledAt: u.TwoFactorEnabledAt,
+		LastStep: u.TwoFactorLastStep, SessionsValidAfter: *u.SessionsValidAfter,
+	})
+	if err != nil {
+		return notFoundOr(err, "ativando 2FA")
+	}
+	return s.zeroRowsMean(ctx, n, u.ID, domain.ErrTwoFactorSetupChanged)
+}
+
+func (s *Users) ResetTwoFactor(ctx context.Context, u domain.User) error {
+	n, err := s.q(ctx).ResetTwoFactor(ctx, dbgen.ResetTwoFactorParams{ID: u.ID, SessionsValidAfter: *u.SessionsValidAfter})
+	if err != nil {
+		return notFoundOr(err, "resetando 2FA")
+	}
+	if n == 0 {
+		return domain.ErrUserNotFound
+	}
+	return nil
+}
+
+// zeroRowsMean traduz um UPDATE que não pegou linha: a pessoa não existe ou
+// a condição da escrita (err) não valeu.
+func (s *Users) zeroRowsMean(ctx context.Context, n int64, id string, err error) error {
+	if n > 0 {
+		return nil
+	}
+	if _, findErr := s.FindByID(ctx, id); findErr != nil {
+		return findErr
+	}
+	return err
+}
+
+func (s *Users) AcceptTwoFactorCode(ctx context.Context, u domain.User, step int64, challengeIssuedAt, now time.Time) error {
+	n, err := s.q(ctx).AcceptTwoFactorCode(ctx, dbgen.AcceptTwoFactorCodeParams{
+		ID: u.ID, Step: step, TwoFactorSecret: u.TwoFactorSecret, Now: now, ChallengeIssuedAt: challengeIssuedAt,
+	})
+	if err != nil {
+		return notFoundOr(err, "aceitando código do 2FA")
+	}
+	if n == 0 {
+		return domain.ErrTwoFactorCodeStale
+	}
+	return nil
+}
+
+func (s *Users) RejectTwoFactorCode(ctx context.Context, id string, now time.Time) (*time.Time, error) {
+	failures, err := s.q(ctx).AddTwoFactorFailure(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, domain.ErrUserNotFound
+	}
+	if err != nil {
+		return nil, notFoundOr(err, "contando código do 2FA errado")
+	}
+	d := domain.TwoFactorLockoutAfter(int(failures))
+	if d == 0 {
+		return nil, nil
+	}
+	until := now.Add(d)
+	if err := s.q(ctx).LockTwoFactor(ctx, dbgen.LockTwoFactorParams{ID: id, TwoFactorLockedUntil: &until}); err != nil {
+		return nil, fmt.Errorf("bloqueando códigos do 2FA: %w", err)
+	}
+	return &until, nil
 }
 
 func userOrNotFound(row dbgen.TeamUser, err error) (domain.User, error) {
@@ -144,19 +212,22 @@ func notFoundOr(err error, what string) error {
 }
 
 func toUser(r dbgen.TeamUser) domain.User {
-	u := domain.User{
+	return domain.User{
 		ID: r.ID, Name: r.Name, Email: r.Email, PasswordHash: r.PasswordHash, Role: domain.Role(r.Role),
 		MustChangePassword: r.MustChangePassword, CreatedAt: r.CreatedAt.UTC(),
+		SessionsValidAfter: utc(r.SessionsValidAfter), DeactivatedAt: utc(r.DeactivatedAt),
+		TwoFactorSecret: r.TwoFactorSecret, TwoFactorEnabledAt: utc(r.TwoFactorEnabledAt),
+		TwoFactorLastStep: r.TwoFactorLastStep, TwoFactorFailures: int(r.TwoFactorFailures),
+		TwoFactorLockedUntil: utc(r.TwoFactorLockedUntil),
 	}
-	if r.SessionsValidAfter != nil {
-		t := r.SessionsValidAfter.UTC()
-		u.SessionsValidAfter = &t
+}
+
+func utc(t *time.Time) *time.Time {
+	if t == nil {
+		return nil
 	}
-	if r.DeactivatedAt != nil {
-		t := r.DeactivatedAt.UTC()
-		u.DeactivatedAt = &t
-	}
-	return u
+	u := t.UTC()
+	return &u
 }
 
 // RefreshTokens implementa app.RefreshTokenRepo.

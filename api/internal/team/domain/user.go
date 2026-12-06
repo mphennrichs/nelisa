@@ -24,9 +24,44 @@ var (
 	// Admin cadastra pessoas.
 	ErrLastAdmin            = errors.New("team: precisa sobrar ao menos um Admin")
 	ErrCannotDeactivateSelf = errors.New("team: ninguém desativa a própria conta")
+	// ErrCannotResetOwnTwoFactor: o próprio 2FA só se reseta por outro Admin
+	// ou no servidor.
+	ErrCannotResetOwnTwoFactor = errors.New("team: ninguém reseta o próprio 2FA")
 	// ErrCredentialsChanged: a senha mudou entre a leitura e a gravação.
 	ErrCredentialsChanged = errors.New("team: a senha mudou nesse meio-tempo; tente de novo")
+	// ErrTwoFactorAlreadyEnabled: trocar de celular passa pelo reset do Admin.
+	ErrTwoFactorAlreadyEnabled = errors.New("team: 2FA já ativado")
+	// ErrTwoFactorSetupChanged: a ativação recomeçou (chave nova) ou a senha
+	// foi resetada entre o código e a gravação.
+	ErrTwoFactorSetupChanged = errors.New("team: a ativação do 2FA mudou nesse meio-tempo; comece de novo")
+	// ErrTwoFactorCodeStale: o que o login leu (passo, bloqueio, chave, corte
+	// de sessão) mudou antes da gravação.
+	ErrTwoFactorCodeStale = errors.New("team: código do 2FA não vale mais")
 )
+
+// Códigos de 2FA errados contam por pessoa, não por IP: com a senha vazada,
+// o código é a última barreira. Cada MaxTwoFactorFailures erros seguidos
+// bloqueiam os códigos, por TwoFactorLockout no primeiro bloqueio e pelo
+// dobro a cada um seguido, até MaxTwoFactorLockout. Só um código aceito
+// zera a conta.
+const (
+	MaxTwoFactorFailures = 5
+	TwoFactorLockout     = 15 * time.Minute
+	MaxTwoFactorLockout  = 24 * time.Hour
+)
+
+// TwoFactorLockoutAfter é o bloqueio que failures erros seguidos impõem;
+// zero se failures não fecha uma rodada de MaxTwoFactorFailures.
+func TwoFactorLockoutAfter(failures int) time.Duration {
+	if failures <= 0 || failures%MaxTwoFactorFailures != 0 {
+		return 0
+	}
+	d := TwoFactorLockout
+	for i := failures / MaxTwoFactorFailures; i > 1 && d < MaxTwoFactorLockout; i-- {
+		d *= 2
+	}
+	return min(d, MaxTwoFactorLockout)
+}
 
 // MinPasswordLen é o mínimo da ADR 0001.
 const MinPasswordLen = 8
@@ -57,6 +92,10 @@ func ParseRole(s string) (Role, error) {
 	return "", ErrInvalidRole
 }
 
+// RequiresTwoFactor: Revisor e Admin aprovam e administram, então só
+// entram com 2FA (ADR 0001).
+func RequiresTwoFactor(r Role) bool { return r == RoleReviewer || r == RoleAdmin }
+
 // CanManageUsers: só o Admin cadastra, troca role, reseta senha, desativa e
 // reativa.
 func CanManageUsers(r Role) bool { return r == RoleAdmin }
@@ -83,6 +122,16 @@ type User struct {
 	// pessoa. nil = ativa.
 	DeactivatedAt *time.Time
 	CreatedAt     time.Time
+
+	// TwoFactorSecret é a chave TOTP cifrada; só o app a abre. Com
+	// TwoFactorEnabledAt nil, a ativação não terminou e o 2FA não vale.
+	TwoFactorSecret    []byte
+	TwoFactorEnabledAt *time.Time
+	// TwoFactorLastStep é o passo do último código aceito: o mesmo código
+	// não entra duas vezes.
+	TwoFactorLastStep    int64
+	TwoFactorFailures    int
+	TwoFactorLockedUntil *time.Time
 }
 
 // NewUser valida e monta um usuário. passwordHash já vem do hasher;
@@ -133,6 +182,50 @@ func (u *User) ChangePassword(hash string, now time.Time) {
 func (u *User) ResetPassword(hash string, now time.Time) {
 	u.PasswordHash = hash
 	u.MustChangePassword = true
+	u.endSessions(now)
+}
+
+// TwoFactorEnabled diz se o login pede o código.
+func (u User) TwoFactorEnabled() bool { return u.TwoFactorEnabledAt != nil }
+
+// NeedsTwoFactorSetup: a role exige 2FA e ele não está ativo; até ativar, a
+// pessoa só alcança a própria conta.
+func (u User) NeedsTwoFactorSetup() bool { return RequiresTwoFactor(u.Role) && !u.TwoFactorEnabled() }
+
+// TwoFactorLocked diz se os códigos estão bloqueados por erros seguidos.
+func (u User) TwoFactorLocked(now time.Time) bool {
+	return u.TwoFactorLockedUntil != nil && now.Before(*u.TwoFactorLockedUntil)
+}
+
+// StartTwoFactorSetup guarda uma chave nova, ainda sem valer. Recomeçar
+// uma ativação pendente troca a chave.
+func (u *User) StartTwoFactorSetup(sealedSecret []byte) error {
+	if u.TwoFactorEnabled() {
+		return ErrTwoFactorAlreadyEnabled
+	}
+	u.TwoFactorSecret = sealedSecret
+	return nil
+}
+
+// EnableTwoFactor conclui a ativação com o código do passo step. As sessões
+// abertas só com a senha acabam.
+func (u *User) EnableTwoFactor(step int64, now time.Time) {
+	t := now.UTC()
+	u.TwoFactorEnabledAt = &t
+	u.TwoFactorLastStep = step
+	u.TwoFactorFailures = 0
+	u.TwoFactorLockedUntil = nil
+	u.endSessions(now)
+}
+
+// ResetTwoFactor é o reset feito pelo Admin: a pessoa sai e, se a role
+// exigir, ativa de novo no próximo login.
+func (u *User) ResetTwoFactor(now time.Time) {
+	u.TwoFactorSecret = nil
+	u.TwoFactorEnabledAt = nil
+	u.TwoFactorLastStep = 0
+	u.TwoFactorFailures = 0
+	u.TwoFactorLockedUntil = nil
 	u.endSessions(now)
 }
 

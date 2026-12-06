@@ -11,9 +11,10 @@ func env(m map[string]string) Getenv {
 
 func base() map[string]string {
 	return map[string]string{
-		"DATABASE_URL":    "postgres://x",
-		"PUBLIC_BASE_URL": "https://nelisa.example.org/",
-		"JWT_SECRET":      strings.Repeat("k", 40),
+		"DATABASE_URL":        "postgres://x",
+		"PUBLIC_BASE_URL":     "https://nelisa.example.org/",
+		"JWT_SECRET":          strings.Repeat("k", 40),
+		"TOTP_ENCRYPTION_KEY": "a2tra2tra2tra2tra2tra2tra2tra2tra2tra2tra2s=",
 	}
 }
 
@@ -52,6 +53,9 @@ func TestLoadRejects(t *testing.T) {
 		"missing secret":            func(m map[string]string) { delete(m, "JWT_SECRET") },
 		"placeholder secret":        func(m map[string]string) { m["JWT_SECRET"] = "change-me-" + strings.Repeat("x", 40) },
 		"short secret on https":     func(m map[string]string) { m["JWT_SECRET"] = "short" },
+		"missing totp key":          func(m map[string]string) { delete(m, "TOTP_ENCRYPTION_KEY") },
+		"totp key not base64":       func(m map[string]string) { m["TOTP_ENCRYPTION_KEY"] = "não é base64" },
+		"short totp key":            func(m map[string]string) { m["TOTP_ENCRYPTION_KEY"] = "a2tra2tra2tra2tra2tra2s=" },
 		"insecure cookie https":     func(m map[string]string) { m["COOKIE_INSECURE"] = "true" },
 		"bad trusted proxy cidr":    func(m map[string]string) { m["TRUSTED_PROXY_CIDRS"] = "nope" },
 		"short bootstrap token":     func(m map[string]string) { m["BOOTSTRAP_TOKEN"] = "abc" },
@@ -111,6 +115,7 @@ func TestLoadTurnstile(t *testing.T) {
 func TestLoadWorkerNeedsNoSecret(t *testing.T) {
 	m := base()
 	delete(m, "JWT_SECRET")
+	delete(m, "TOTP_ENCRYPTION_KEY")
 	if _, err := Load(env(m), false); err != nil {
 		t.Fatalf("worker config should load without secret: %v", err)
 	}

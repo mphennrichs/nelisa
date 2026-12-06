@@ -26,8 +26,8 @@ CREATE TABLE team.users (
     email                text NOT NULL,
     password_hash        text NOT NULL,
     role                 text NOT NULL CHECK (role IN ('editor', 'reviewer', 'admin')),
-    -- Senha definida pelo Admin (cadastro ou reset) é temporária. A troca
-    -- obrigatória ainda não é aplicada (issue #11); a coluna já existe.
+    -- Senha definida pelo Admin (cadastro ou reset) é temporária: até a
+    -- troca, a pessoa só alcança a própria conta.
     must_change_password boolean NOT NULL DEFAULT false,
     -- Tokens emitidos antes deste instante são recusados: troca ou reset de
     -- senha encerra todas as sessões. NULL = sem corte.
@@ -35,7 +35,16 @@ CREATE TABLE team.users (
     -- Desativada pelo Admin: não entra nem renova sessão, mas a conta fica,
     -- porque Auditoria, Autoria e aprovações apontam para ela. NULL = ativa.
     deactivated_at       timestamptz,
-    created_at           timestamptz NOT NULL
+    created_at           timestamptz NOT NULL,
+    -- 2FA (TOTP), obrigatório para Revisor e Admin. A chave vai cifrada
+    -- com TOTP_ENCRYPTION_KEY; sem two_factor_enabled_at, a ativação não
+    -- terminou. two_factor_last_step barra o reuso de um código; os erros
+    -- seguidos bloqueiam os códigos até two_factor_locked_until.
+    two_factor_secret       bytea,
+    two_factor_enabled_at   timestamptz,
+    two_factor_last_step    bigint NOT NULL DEFAULT 0,
+    two_factor_failures     integer NOT NULL DEFAULT 0,
+    two_factor_locked_until timestamptz
 );
 -- E-mail único sem diferenciar maiúsculas: "Ana@x.org" e "ana@x.org" são a
 -- mesma pessoa.

@@ -10,6 +10,57 @@ import (
 	"time"
 )
 
+const acceptTwoFactorCode = `-- name: AcceptTwoFactorCode :execrows
+UPDATE team.users
+SET two_factor_last_step = $1, two_factor_failures = 0
+WHERE id = $2
+  AND two_factor_enabled_at IS NOT NULL
+  AND two_factor_secret = $3
+  AND two_factor_last_step < $1
+  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= $4::timestamptz)
+  AND (sessions_valid_after IS NULL OR sessions_valid_after <= $5::timestamptz)
+`
+
+type AcceptTwoFactorCodeParams struct {
+	Step              int64
+	ID                string
+	TwoFactorSecret   []byte
+	Now               time.Time
+	ChallengeIssuedAt time.Time
+}
+
+// Tudo o que o login conferiu na leitura vale de novo na escrita: passo
+// posterior ao último aceito (dois logins com o mesmo código não passam os
+// dois), sem bloqueio, a mesma chave e nenhum corte de sessão (reset,
+// desativação) depois do desafio.
+func (q *Queries) AcceptTwoFactorCode(ctx context.Context, arg AcceptTwoFactorCodeParams) (int64, error) {
+	result, err := q.db.Exec(ctx, acceptTwoFactorCode,
+		arg.Step,
+		arg.ID,
+		arg.TwoFactorSecret,
+		arg.Now,
+		arg.ChallengeIssuedAt,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const addTwoFactorFailure = `-- name: AddTwoFactorFailure :one
+UPDATE team.users SET two_factor_failures = two_factor_failures + 1
+WHERE id = $1
+RETURNING two_factor_failures
+`
+
+// Na mesma escrita, para tentativas em paralelo não se perderem.
+func (q *Queries) AddTwoFactorFailure(ctx context.Context, id string) (int32, error) {
+	row := q.db.QueryRow(ctx, addTwoFactorFailure, id)
+	var two_factor_failures int32
+	err := row.Scan(&two_factor_failures)
+	return two_factor_failures, err
+}
+
 const countAdmins = `-- name: CountAdmins :one
 SELECT count(*) FROM team.users WHERE role = 'admin' AND deactivated_at IS NULL
 `
@@ -107,6 +158,44 @@ func (q *Queries) DeleteRefreshTokensForUser(ctx context.Context, userID string)
 	return err
 }
 
+const enableTwoFactor = `-- name: EnableTwoFactor :execrows
+UPDATE team.users
+SET two_factor_enabled_at = $1,
+    two_factor_last_step = $2,
+    two_factor_failures = 0,
+    two_factor_locked_until = NULL,
+    sessions_valid_after = GREATEST(sessions_valid_after, $3::timestamptz)
+WHERE id = $4 AND two_factor_enabled_at IS NULL AND two_factor_secret = $5
+  AND NOT must_change_password
+  AND (two_factor_locked_until IS NULL OR two_factor_locked_until <= $1)
+`
+
+type EnableTwoFactorParams struct {
+	EnabledAt          *time.Time
+	LastStep           int64
+	SessionsValidAfter time.Time
+	ID                 string
+	TwoFactorSecret    []byte
+}
+
+// Só com a chave que o código conferiu (uma ativação recomeçada em paralelo
+// não é ativada com a chave velha), sem senha temporária, que um reset de
+// senha no meio-tempo pode ter posto, e sem bloqueio por códigos errados
+// em paralelo. O corte de sessões nunca volta atrás.
+func (q *Queries) EnableTwoFactor(ctx context.Context, arg EnableTwoFactorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, enableTwoFactor,
+		arg.EnabledAt,
+		arg.LastStep,
+		arg.SessionsValidAfter,
+		arg.ID,
+		arg.TwoFactorSecret,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const getRefreshTokenByHash = `-- name: GetRefreshTokenByHash :one
 SELECT id, user_id, token_hash, created_at, expires_at, revoked_at
 FROM team.refresh_tokens WHERE token_hash = $1
@@ -127,7 +216,8 @@ func (q *Queries) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at
+SELECT id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at,
+       two_factor_secret, two_factor_enabled_at, two_factor_last_step, two_factor_failures, two_factor_locked_until
 FROM team.users WHERE lower(email) = lower($1)
 `
 
@@ -144,12 +234,18 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (TeamUser, e
 		&i.SessionsValidAfter,
 		&i.DeactivatedAt,
 		&i.CreatedAt,
+		&i.TwoFactorSecret,
+		&i.TwoFactorEnabledAt,
+		&i.TwoFactorLastStep,
+		&i.TwoFactorFailures,
+		&i.TwoFactorLockedUntil,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at
+SELECT id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at,
+       two_factor_secret, two_factor_enabled_at, two_factor_last_step, two_factor_failures, two_factor_locked_until
 FROM team.users WHERE id = $1
 `
 
@@ -166,12 +262,18 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (TeamUser, error) 
 		&i.SessionsValidAfter,
 		&i.DeactivatedAt,
 		&i.CreatedAt,
+		&i.TwoFactorSecret,
+		&i.TwoFactorEnabledAt,
+		&i.TwoFactorLastStep,
+		&i.TwoFactorFailures,
+		&i.TwoFactorLockedUntil,
 	)
 	return i, err
 }
 
 const listUsers = `-- name: ListUsers :many
-SELECT id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at
+SELECT id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at,
+       two_factor_secret, two_factor_enabled_at, two_factor_last_step, two_factor_failures, two_factor_locked_until
 FROM team.users ORDER BY created_at, id
 `
 
@@ -194,6 +296,11 @@ func (q *Queries) ListUsers(ctx context.Context) ([]TeamUser, error) {
 			&i.SessionsValidAfter,
 			&i.DeactivatedAt,
 			&i.CreatedAt,
+			&i.TwoFactorSecret,
+			&i.TwoFactorEnabledAt,
+			&i.TwoFactorLastStep,
+			&i.TwoFactorFailures,
+			&i.TwoFactorLockedUntil,
 		); err != nil {
 			return nil, err
 		}
@@ -203,6 +310,22 @@ func (q *Queries) ListUsers(ctx context.Context) ([]TeamUser, error) {
 		return nil, err
 	}
 	return items, nil
+}
+
+const lockTwoFactor = `-- name: LockTwoFactor :exec
+UPDATE team.users
+SET two_factor_locked_until = $2
+WHERE id = $1
+`
+
+type LockTwoFactorParams struct {
+	ID                   string
+	TwoFactorLockedUntil *time.Time
+}
+
+func (q *Queries) LockTwoFactor(ctx context.Context, arg LockTwoFactorParams) error {
+	_, err := q.db.Exec(ctx, lockTwoFactor, arg.ID, arg.TwoFactorLockedUntil)
+	return err
 }
 
 const lockUsers = `-- name: LockUsers :exec
@@ -229,6 +352,30 @@ func (q *Queries) RefreshTokenExists(ctx context.Context, id string) (bool, erro
 	return exists, err
 }
 
+const resetTwoFactor = `-- name: ResetTwoFactor :execrows
+UPDATE team.users
+SET two_factor_secret = NULL,
+    two_factor_enabled_at = NULL,
+    two_factor_last_step = 0,
+    two_factor_failures = 0,
+    two_factor_locked_until = NULL,
+    sessions_valid_after = GREATEST(sessions_valid_after, $1::timestamptz)
+WHERE id = $2
+`
+
+type ResetTwoFactorParams struct {
+	SessionsValidAfter time.Time
+	ID                 string
+}
+
+func (q *Queries) ResetTwoFactor(ctx context.Context, arg ResetTwoFactorParams) (int64, error) {
+	result, err := q.db.Exec(ctx, resetTwoFactor, arg.SessionsValidAfter, arg.ID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
 const revokeRefreshToken = `-- name: RevokeRefreshToken :execrows
 UPDATE team.refresh_tokens SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL
 `
@@ -240,6 +387,25 @@ type RevokeRefreshTokenParams struct {
 
 func (q *Queries) RevokeRefreshToken(ctx context.Context, arg RevokeRefreshTokenParams) (int64, error) {
 	result, err := q.db.Exec(ctx, revokeRefreshToken, arg.ID, arg.RevokedAt)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const startTwoFactorSetup = `-- name: StartTwoFactorSetup :execrows
+UPDATE team.users SET two_factor_secret = $1
+WHERE id = $2 AND two_factor_enabled_at IS NULL
+`
+
+type StartTwoFactorSetupParams struct {
+	TwoFactorSecret []byte
+	ID              string
+}
+
+// Guarda a chave nova de uma ativação; nunca por cima de um 2FA ativo.
+func (q *Queries) StartTwoFactorSetup(ctx context.Context, arg StartTwoFactorSetupParams) (int64, error) {
+	result, err := q.db.Exec(ctx, startTwoFactorSetup, arg.TwoFactorSecret, arg.ID)
 	if err != nil {
 		return 0, err
 	}
@@ -302,7 +468,8 @@ func (q *Queries) UpdatePassword(ctx context.Context, arg UpdatePasswordParams) 
 
 const updateRole = `-- name: UpdateRole :one
 UPDATE team.users SET role = $2 WHERE id = $1
-RETURNING id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at
+RETURNING id, name, email, password_hash, role, must_change_password, sessions_valid_after, deactivated_at, created_at,
+       two_factor_secret, two_factor_enabled_at, two_factor_last_step, two_factor_failures, two_factor_locked_until
 `
 
 type UpdateRoleParams struct {
@@ -323,6 +490,11 @@ func (q *Queries) UpdateRole(ctx context.Context, arg UpdateRoleParams) (TeamUse
 		&i.SessionsValidAfter,
 		&i.DeactivatedAt,
 		&i.CreatedAt,
+		&i.TwoFactorSecret,
+		&i.TwoFactorEnabledAt,
+		&i.TwoFactorLastStep,
+		&i.TwoFactorFailures,
+		&i.TwoFactorLockedUntil,
 	)
 	return i, err
 }

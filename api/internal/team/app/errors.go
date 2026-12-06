@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/mphennrichs/nelisa/api/internal/platform/auth"
 	"github.com/mphennrichs/nelisa/api/internal/team/domain"
@@ -15,6 +16,17 @@ var (
 	ErrSessionExpired = errors.New("team: sessão encerrada")
 	// ErrPasswordChangeRequired: a senha é temporária; só /me e a troca respondem.
 	ErrPasswordChangeRequired = errors.New("team: troca de senha obrigatória")
+	// ErrTwoFactorSetupRequired: a role exige 2FA e ele não está ativo; só
+	// /me, a troca de senha e a ativação respondem.
+	ErrTwoFactorSetupRequired = errors.New("team: ativação do 2FA obrigatória")
+	// ErrInvalidTwoFactorChallenge: o desafio expirou, é falso, ou a conta
+	// mudou (senha, 2FA, desativação) depois dele.
+	ErrInvalidTwoFactorChallenge = errors.New("team: desafio do 2FA inválido")
+	ErrInvalidTwoFactorCode      = errors.New("team: código do 2FA incorreto")
+	// ErrTwoFactorLocked: erros seguidos demais; vale para todo IP.
+	ErrTwoFactorLocked = errors.New("team: códigos do 2FA bloqueados")
+	// ErrTwoFactorNotStarted: confirmar sem ter pedido a chave.
+	ErrTwoFactorNotStarted = errors.New("team: ativação do 2FA não começou")
 	// ErrPasswordUnchanged: a senha nova é igual à atual, que o Admin pode conhecer.
 	ErrPasswordUnchanged = errors.New("team: a senha nova é igual à atual")
 	// ErrForbidden: o Ator não tem a role que a ação exige.
@@ -49,4 +61,19 @@ func requireUserManager(ctx context.Context) (auth.Actor, error) {
 		return a, ErrForbidden
 	}
 	return a, nil
+}
+
+func selfUser(ctx context.Context, users UserRepo) (domain.User, error) {
+	actor, err := currentActor(ctx)
+	if err != nil {
+		return domain.User{}, err
+	}
+	user, err := users.FindByID(ctx, actor.UserID)
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return domain.User{}, ErrUnauthenticated
+	}
+	if err != nil {
+		return domain.User{}, fmt.Errorf("buscando usuário: %w", err)
+	}
+	return user, nil
 }

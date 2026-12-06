@@ -67,12 +67,16 @@ protótipo segue rodando.
 Em `secrets.foguinhodogoias.com`, projeto `fogolab`, ambiente `prod`, pasta
 `/nelisa`:
 
-| Variável            | Obrigatória | Como gerar | Para quê |
-|---------------------|-------------|------------|----------|
-| `POSTGRES_PASSWORD` | sim | `openssl rand -hex 32` | senha do Postgres; o compose monta a `DATABASE_URL` com ela |
-| `JWT_SECRET`        | sim | `openssl rand -base64 48` | assina os tokens de acesso (mínimo 32 bytes; a api recusa valor de exemplo) |
-| `BOOTSTRAP_TOKEN`   | só no primeiro boot | `openssl rand -base64 48` | cria o primeiro Admin; apagar depois (passo 5) |
+| Variável              | Obrigatória | Como gerar | Para quê |
+|-----------------------|-------------|------------|----------|
+| `POSTGRES_PASSWORD`   | sim | `openssl rand -hex 32` | senha do Postgres; o compose monta a `DATABASE_URL` com ela |
+| `JWT_SECRET`          | sim | `openssl rand -base64 48` | assina os tokens de acesso (mínimo 32 bytes; a api recusa valor de exemplo) |
+| `TOTP_ENCRYPTION_KEY` | sim | `openssl rand -base64 32` | cifra no banco a chave do 2FA de cada pessoa (32 bytes em base64) |
+| `BOOTSTRAP_TOKEN`     | só no primeiro boot | `openssl rand -base64 48` | cria o primeiro Admin; apagar depois (passo 5) |
 
+- `TOTP_ENCRYPTION_KEY` não tem rotação: trocar a chave faz todo login com
+  código dar erro 500. Rode `nelisa reset-2fa <e-mail>` no servidor para um
+  Admin; ele reativa o próprio 2FA e reseta o dos outros.
 - `POSTGRES_PASSWORD` em **hex** de propósito: ela entra na URL
   `postgres://nelisa:<senha>@postgres:5432/nelisa`, e base64 tem `/`, `+` e
   `=`, que quebram a URL.

@@ -61,7 +61,7 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 	content := newContentModule(newContentUseCases(ports, clk, testAntiAbuse(t)), contributionOptions(cfg), logger)
 	a := &editorialApp{
 		t: t, pool: pool, tokens: map[string]string{}, ids: map[string]string{},
-		h: newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk), clk, logger), content, logger),
+		h: newRouter(cfg, pool, newTeamModule(cfg, postgresTeamPorts(pool, clk, testBox()), clk, logger), content, logger),
 	}
 	var s struct {
 		AccessToken string `json:"access_token"`
@@ -72,7 +72,8 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 	if w.Code != 201 || json.Unmarshal(w.Body.Bytes(), &s) != nil {
 		t.Fatalf("bootstrap: %d %s", w.Code, w.Body)
 	}
-	a.tokens["ana"], a.ids["ana"] = s.AccessToken, s.User.ID
+	_, a.tokens["ana"] = enrollTwoFactor(t, a.h, s.AccessToken, "senha-forte")
+	a.ids["ana"] = s.User.ID
 	for _, u := range []struct{ name, role string }{{"edu", "editor"}, {"rita", "reviewer"}, {"rui", "reviewer"}} {
 		body := fmt.Sprintf(`{"name":%q,"email":"%s@nelisa.org","password":"senha-forte","role":%q}`, strings.ToUpper(u.name[:1])+u.name[1:], u.name, u.role)
 		var created struct{ ID string }
@@ -102,6 +103,9 @@ func newEditorialAppWith(t *testing.T, wrapAudit func(recordAudit) recordAudit, 
 			t.Fatalf("troca de senha %s: %d %s", u.name, w.Code, w.Body)
 		}
 		a.tokens[u.name], a.ids[u.name] = s.AccessToken, created.ID
+		if u.role == "reviewer" {
+			_, a.tokens[u.name] = enrollTwoFactor(t, a.h, s.AccessToken, "senha-propria-"+u.name)
+		}
 	}
 	return a
 }
